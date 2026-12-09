@@ -39,7 +39,7 @@ export const dayLabel = ymd => {
 };
 export const fmtTime = hhmm => {
   const [h, m] = hhmm.split(':').map(Number);
-  return `${h % 12 || 12}:${String(m).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}`;
+  return `${h % 12 || 12}:${String(m).padStart(2, '0')} ${h < 12 ? 'am' : 'pm'}`;
 };
 export const endTime = (hhmm, duration) => {
   const total = (Number(hhmm.slice(0, 2)) * 60 + Number(hhmm.slice(3)) + duration) % 1440;

@@ -131,15 +131,15 @@ async function loadClients(force = false) {
 const brand = () => state.user.business_name || state.user.name || 'My orders';
 
 // ---------- order pieces ----------
-const payBadge = o => o.status === 'Cancelled' ? html`<span class="badge Cancelled">Cancelled</span>`
-  : o.total - o.paid > 0 ? html`<span class="badge due">${inr(o.total - o.paid)} due</span>`
-    : html`<span class="badge paid">Paid</span>`;
+const payBadge = o => o.status === 'Cancelled' ? html`<span class="st cancelled">Cancelled</span>`
+  : o.total - o.paid > 0 ? html`<span class="st due">${inr(o.total - o.paid)} due</span>`
+    : html`<span class="st paid">Paid</span>`;
 
 const orderCard = (o, { showDate = false } = {}) => html`
   <div class="order ${o.status === 'Cancelled' ? 'cancelled' : ''}" data-go="#/orders/${o.id}" role="link" tabindex="0">
-    <div class="when"><b>${fmtTime(o.time)}</b><span>${showDate ? fmtDate(o.date, { day: 'numeric', month: 'short' }) : durationLabel(o.duration_min)}</span></div>
-    <div class="grow"><div class="who">${o.client_name}</div><div class="meta">${o.venue || 'No venue added'}</div></div>
-    <div class="right"><b>${inr(o.total)}</b><div>${payBadge(o)}</div></div>
+    <div class="t"><b>${fmtTime(o.time)}</b><span>${showDate ? fmtDate(o.date, { day: 'numeric', month: 'short' }) : durationLabel(o.duration_min)}</span></div>
+    <div class="grow"><div class="who">${o.client_name}</div><div class="meta">${o.venue || o.client_phone || 'No venue added'}</div></div>
+    <div class="amt"><b>${inr(o.total)}</b>${payBadge(o)}</div>
   </div>`;
 
 const groupByDate = orders => {
@@ -151,10 +151,15 @@ const groupByDate = orders => {
   return groups;
 };
 const groupedOrders = orders => groupByDate(orders).map(g => html`
-  <div class="day-head">${dayLabel(g.date)}</div>${g.items.map(o => orderCard(o))}`);
+  <div class="day-head">${dayLabel(g.date)}</div><div class="rows">${g.items.map(o => orderCard(o))}</div>`);
 
-const emptyOrders = (message = 'No orders here yet.') => html`
-  <div class="empty card"><b>${message}</b><button class="btn primary" data-new-order="">${icon.plus} Add an order</button></div>`;
+const emptyOrders = (message = 'No orders here yet.', hint = '') => html`
+  <div class="empty"><b>${message}</b>${hint ? html`<span>${hint}</span>` : ''}<button class="btn primary" data-new-order="">${icon.plus} Add an order</button></div>`;
+
+const greeting = () => {
+  const h = Number(new Intl.DateTimeFormat('en-GB', { hour: 'numeric', hourCycle: 'h23', timeZone: 'Asia/Kolkata' }).format(new Date()));
+  return h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening';
+};
 
 // ---------- screens ----------
 async function viewToday(id) {
@@ -164,26 +169,30 @@ async function viewToday(id) {
   const services = await loadServices().catch(() => []);
   if (id !== renderId) return;
   const monthName = fmtDate(s.today, { month: 'long' });
+  const first = (state.user.name || '').trim().split(/\s+/)[0];
+  const n = s.todayOrders.length, more = s.upcoming.length;
+  const line = n
+    ? html`<b>${n} ${n === 1 ? 'order' : 'orders'}</b> today${more ? `, ${more} more this week` : ''}.`
+    : more ? html`Nothing today. ${more} coming up this week.` : html`A clear week ahead.`;
+  const shown = new Set([...s.todayOrders, ...s.upcoming].map(o => o.id));
+  const dues = s.dues.filter(o => !shown.has(o.id));
   shell({
     title: brand(), nav: 'today', fab: true,
     body: html`
-      <section class="hero"><p>${fmtDate(s.today, { weekday: 'long', day: 'numeric', month: 'long' })}</p>
-        <h2>${s.todayOrders.length ? `${s.todayOrders.length} order${s.todayOrders.length > 1 ? 's' : ''} today` : 'Nothing booked today'}</h2>
-        <p>${s.upcoming.length ? `${s.upcoming.length} more in the next 7 days` : 'Your next 7 days are open'}</p></section>
-      <section class="stats" aria-label="${monthName} summary">
-        <div class="stat"><span>${monthName} orders</span><b>${s.stats.orders}</b></div>
-        <div class="stat"><span>Received</span><b>${inr(s.stats.received)}</b></div>
-        <div class="stat due"><span>Balance due</span><b>${inr(s.stats.due)}</b></div>
-      </section>
-      ${!services.length ? html`<div class="notice">Tip: add your services in <a href="#/catalog">Catalog</a> so new orders take seconds.</div>` : ''}
-      <div class="section-title"><h2>Today</h2></div>
-      ${s.todayOrders.length ? html`<div class="stack">${s.todayOrders.map(o => orderCard(o))}</div>` : emptyOrders('Nothing scheduled today.')}
-      ${s.upcoming.length ? html`<div class="section-title"><h2>Coming up</h2><a href="#/orders">See all</a></div>
-        <div class="stack">${groupedOrders(s.upcoming)}</div>` : ''}
-      ${s.dues.length ? html`<div class="section-title"><h2>Balances to collect</h2><a href="#/orders?due=1">See all</a></div>
-        <div class="list">${s.dues.slice(0, 5).map(o => html`
+      <section class="greet"><div class="date">${fmtDate(s.today, { weekday: 'long', day: 'numeric', month: 'long' })}</div>
+        <h2>${greeting()}${first ? ', ' + first : ''}</h2><p>${line}</p></section>
+      ${!services.length ? html`<div class="notice">Add your services and prices once, and new orders take seconds. <a href="#/catalog"><b>Set up services</b></a></div>` : ''}
+      <section class="stack"><div class="section-title"><h2>Today</h2></div>
+        ${n ? html`<div class="rows">${s.todayOrders.map(o => orderCard(o))}</div>` : html`<div class="empty"><b>Nothing booked today</b><span>Enjoy the day, or add a booking.</span><button class="btn primary" data-new-order="">${icon.plus} Add an order</button></div>`}</section>
+      ${more ? html`<section class="stack"><div class="section-title"><h2>Coming up</h2><a href="#/orders">All orders</a></div>${groupedOrders(s.upcoming)}</section>` : ''}
+      ${dues.length ? html`<section class="stack"><div class="section-title"><h2>Still to collect</h2><a href="#/orders?due=1">See all</a></div>
+        <div class="list">${dues.slice(0, 5).map(o => html`
           <a class="item" href="#/orders/${o.id}"><div class="grow"><b>${o.client_name}</b><div class="muted small">${fmtDate(o.date)}</div></div>
-          <b>${inr(o.total - o.paid)}</b>${chevEnd}</a>`)}</div>` : ''}`,
+          <b class="st due">${inr(o.total - o.paid)}</b>${chevEnd}</a>`)}</div></section>` : ''}
+      <section class="stack"><div class="section-title"><h2>${monthName}</h2><a href="#/reports">Details</a></div>
+        <div class="strip"><div class="cell"><span>Orders</span><b>${s.stats.orders}</b></div>
+          <div class="cell"><span>Received</span><b>${inr(s.stats.received)}</b></div>
+          <div class="cell due"><span>To collect</span><b>${inr(s.stats.due)}</b></div></div></section>`,
   });
 }
 
@@ -254,37 +263,35 @@ async function viewOrder(id, orderId) {
     title: o.client_name, back: '#/orders',
     action: html`<button class="icon-btn" data-edit-order aria-label="Edit order">${raw('<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg>')}</button>`,
     body: html`
-      <div class="card stack">
-        <div class="row between"><span class="badge ${o.status}">${o.status}</span>${payBadge(o)}</div>
-        <dl class="kv">
-          <dt>Date</dt><dd>${fmtDate(o.date, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}</dd>
-          <dt>Time</dt><dd>${fmtTime(o.time)} – ${fmtTime(endTime(o.time, o.duration_min))} (${durationLabel(o.duration_min)})</dd>
-          ${o.venue ? html`<dt>Venue</dt><dd>${o.venue}</dd>` : ''}
-          ${o.client_phone ? html`<dt>Phone</dt><dd>${o.client_phone}</dd>` : ''}
-        </dl>
-        <div class="actions">
-          ${o.client_phone ? html`<a class="btn small" href="tel:${o.client_phone}">${icon.phone} Call</a>
-            <a class="btn small" target="_blank" rel="noopener" href="https://wa.me/${wa}?text=${encodeURIComponent(message)}">${icon.chat} WhatsApp</a>` : ''}
-          ${o.venue ? html`<a class="btn small" target="_blank" rel="noopener" href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(o.venue)}">${icon.pin} Map</a>` : ''}
+      <section>
+        <div class="when-big">${fmtDate(o.date, { weekday: 'long', day: 'numeric', month: 'long' })}</div>
+        <div class="muted">${fmtTime(o.time)} – ${fmtTime(endTime(o.time, o.duration_min))} · ${durationLabel(o.duration_min)}</div>
+        <div class="status-line"><span class="badge ${o.status}">${o.status}</span>${payBadge(o)}</div>
+      </section>
+      ${o.client_phone || o.venue ? html`<div class="quick">
+        ${o.client_phone ? html`<a href="tel:${o.client_phone}">${icon.phone}Call</a>
+          <a target="_blank" rel="noopener" href="https://wa.me/${wa}?text=${encodeURIComponent(message)}">${icon.chat}WhatsApp</a>` : ''}
+        ${o.venue ? html`<a target="_blank" rel="noopener" href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(o.venue)}">${icon.pin}Directions</a>` : ''}</div>` : ''}
+      ${o.venue || o.client_phone || o.notes ? html`<div class="card stack">
+        <dl class="kv">${o.venue ? html`<dt>Venue</dt><dd>${o.venue}</dd>` : ''}${o.client_phone ? html`<dt>Phone</dt><dd>${o.client_phone}</dd>` : ''}</dl>
+        ${o.notes ? html`<p class="muted">${o.notes}</p>` : ''}</div>` : ''}
+      <section class="stack"><div class="section-title"><h2>Services</h2></div>
+        <div class="list">${o.items.map(i => html`<div class="row between"><span>${i.name}${i.qty > 1 ? ` × ${i.qty}` : ''}</span><span>${inr(i.price * i.qty)}</span></div>`)}
+          ${o.discount ? html`<div class="row between muted"><span>Discount</span><span>− ${inr(o.discount)}</span></div>` : ''}
+          <div class="total-row"><span>Total</span><span>${inr(o.total)}</span></div></div></section>
+      <section class="stack"><div class="section-title"><h2>Payments</h2></div>
+        <div class="card stack">
+          <div class="pay-sum">${inr(o.paid)} <small>of ${inr(o.total)} received</small></div>
+          <div class="bar" role="progressbar" aria-valuenow="${pct}" aria-valuemin="0" aria-valuemax="100"><i data-w="${pct}"></i></div>
+          ${o.status === 'Cancelled' ? '' : balance > 0 ? html`<button class="btn primary block" data-add-payment>${icon.plus} Record a payment</button>` : html`<p class="st paid">Fully paid</p>`}
         </div>
-        ${o.notes ? html`<p class="muted">${o.notes}</p>` : ''}
-      </div>
-      <div class="section-title"><h2>Services</h2></div>
-      <div class="list">${o.items.map(i => html`<div class="row between"><span>${i.name}${i.qty > 1 ? ` × ${i.qty}` : ''}</span><b>${inr(i.price * i.qty)}</b></div>`)}
-        ${o.discount ? html`<div class="row between muted"><span>Discount</span><span>− ${inr(o.discount)}</span></div>` : ''}
-        <div class="total-row"><span>Total</span><span>${inr(o.total)}</span></div></div>
-      <div class="section-title"><h2>Payments</h2>${o.status !== 'Cancelled' && balance > 0 ? html`<button class="btn small primary" data-add-payment>${icon.plus} Add payment</button>` : ''}</div>
-      <div class="card stack">
-        <div class="bar" role="progressbar" aria-valuenow="${pct}" aria-valuemin="0" aria-valuemax="100"><i data-w="${pct}"></i></div>
-        <div class="row between small"><span>Received <b>${inr(o.paid)}</b></span><span>Balance <b>${inr(balance)}</b></span></div>
-      </div>
-      ${o.payments.length ? html`<div class="list">${o.payments.map(pm => html`
-        <div class="row"><div class="grow"><b>${inr(pm.amount)}</b> <span class="muted">· ${pm.method}</span>
-          <div class="muted small">${fmtDate(pm.date)}${pm.note ? ' · ' + pm.note : ''}</div></div>
-          <button class="icon-btn" data-del-payment="${pm.id}" aria-label="Delete payment">${icon.trash}</button></div>`)}</div>` : ''}
+        ${o.payments.length ? html`<div class="list">${o.payments.map(pm => html`
+          <div class="row"><div class="grow"><b>${inr(pm.amount)}</b> <span class="muted">· ${pm.method}</span>
+            <div class="muted small">${fmtDate(pm.date)}${pm.note ? ' · ' + pm.note : ''}</div></div>
+            <button class="icon-btn" data-del-payment="${pm.id}" aria-label="Delete payment">${icon.trash}</button></div>`)}</div>` : ''}</section>
       <div class="stack">
-        ${o.status === 'Confirmed' ? html`<button class="btn primary block" data-status="Completed">Mark as completed</button>
-          <button class="btn danger block" data-status="Cancelled">Cancel order</button>` : html`<button class="btn block" data-status="Confirmed">Reopen order</button>`}
+        ${o.status === 'Confirmed' ? html`<button class="btn block" data-status="Completed">Mark as completed</button>
+          <button class="link-btn danger" data-status="Cancelled">Cancel this order</button>` : html`<button class="btn block" data-status="Confirmed">Reopen order</button>`}
       </div>`,
   });
   const body = o2 => ({
@@ -378,7 +385,7 @@ async function orderForm({ order, prefill = {} } = {}) {
           <option value="custom">Custom item…</option>
         </select></div>
       ${field('Discount (₹)', html`<input id="f-discount" name="discount" inputmode="decimal" value="${toRupees(o.discount)}">`, 'f-discount')}
-      <div class="total-row card"><span>Total</span><span id="total"></span></div>
+      <div class="total-box"><span>Total</span><span id="total"></span></div>
       ${editing ? field('Status', html`<select id="f-status" name="status">${['Confirmed', 'Completed', 'Cancelled'].map(s => html`<option ${s === o.status ? raw('selected') : ''}>${s}</option>`)}</select>`, 'f-status') : ''}
       ${field('Notes', html`<textarea id="f-notes" name="notes" maxlength="2000">${o.notes}</textarea>`, 'f-notes')}`,
     onSubmit: async (form, { close, showError }) => {
@@ -489,11 +496,11 @@ async function viewCalendar(id, query) {
         ${Array.from({ length: first.getUTCDay() }, () => html`<div class="pad"></div>`)}
         ${Array.from({ length: daysIn }, (_, i) => {
           const d = `${month}-${String(i + 1).padStart(2, '0')}`;
-          return html`<button class="day ${d === today ? 'today' : ''}" data-go="#/calendar?m=${month}&d=${d}" aria-pressed="${d === selected}" aria-label="${fmtDate(d)}${counts[d] ? ', ' + counts[d] + ' orders' : ''}">${i + 1}<span class="dots">${counts[d] ? '●'.repeat(Math.min(counts[d], 3)) : ''}</span></button>`;
+          return html`<button class="day ${d === today ? 'today' : ''}" data-go="#/calendar?m=${month}&d=${d}" aria-pressed="${d === selected}" aria-label="${fmtDate(d)}${counts[d] ? ', ' + counts[d] + ' orders' : ''}">${i + 1}<span class="dots">${raw('<i></i>'.repeat(Math.min(counts[d] ?? 0, 3)))}</span></button>`;
         })}
       </div>
       <div class="section-title"><h2>${dayLabel(selected)}</h2></div>
-      ${dayOrders.length ? html`<div class="stack">${dayOrders.map(o => orderCard(o))}</div>` : html`<div class="empty card"><b>Free day</b><span>No orders on ${fmtDate(selected)}.</span></div>`}`,
+      ${dayOrders.length ? html`<div class="rows">${dayOrders.map(o => orderCard(o))}</div>` : html`<div class="empty"><b>A free day</b><span>Nothing booked on ${fmtDate(selected)}.</span></div>`}`,
   });
 }
 
@@ -506,7 +513,7 @@ async function viewClients(id, query) {
   $('#client-list').innerHTML = (clients.length ? html`<div class="list">${clients.map(c => html`
     <a class="item" href="#/clients/${c.id}"><div class="grow"><b>${c.name}</b><div class="muted small">${c.phone || 'No phone'} · ${c.orders} order${c.orders === 1 ? '' : 's'}</div></div>
       ${c.balance > 0 ? html`<span class="badge due">${inr(c.balance)} due</span>` : ''}</a>`)}</div>`
-    : html`<div class="empty card"><b>${q ? 'No clients match.' : 'No clients yet.'}</b><span>Clients are added automatically when you save an order.</span></div>`).s;
+    : html`<div class="empty"><b>${q ? 'No clients match.' : 'No clients yet.'}</b><span>Clients are added automatically when you save an order.</span></div>`).s;
   let timer;
   $('#client-search').addEventListener('input', e => {
     clearTimeout(timer);
@@ -532,7 +539,7 @@ async function viewClient(id, clientId) {
           <button class="btn small primary" data-new-order="">${icon.plus} New order</button></div>
       </div>
       <div class="section-title"><h2>History</h2></div>
-      ${orders.length ? html`<div class="stack">${orders.map(o => orderCard(o, { showDate: true }))}</div>` : html`<div class="empty card"><b>No orders yet</b></div>`}`,
+      ${orders.length ? html`<div class="rows">${orders.map(o => orderCard(o, { showDate: true }))}</div>` : html`<div class="empty"><b>No orders yet</b></div>`}`,
   });
   app.onclick = e => {
     if (e.target.closest('[data-new-order]')) { e.stopPropagation(); orderForm({ prefill: { client_name: c.name, client_phone: c.phone } }); return; }
@@ -588,7 +595,7 @@ async function viewCatalog(id) {
     body: services.length ? html`${cats.map(c => html`<div class="day-head">${c}</div><div class="list">${services.filter(s => s.category === c).map(s => html`
       <button class="item" data-service="${s.id}"><div class="grow"><b>${s.name}</b> ${s.active ? '' : html`<span class="badge Cancelled">Hidden</span>`}
         <div class="muted small">${durationLabel(s.duration_min)}</div></div><b>${inr(s.price)}</b></button>`)}</div>`)}`
-      : html`<div class="empty card"><b>Add the services you offer</b><span>Bridal makeup, party makeup, hairstyling… with prices, so orders take seconds.</span><button class="btn primary" data-service="">${icon.plus} Add a service</button></div>`,
+      : html`<div class="empty"><b>Add the services you offer</b><span>Bridal makeup, party makeup, hairstyling… with prices, so orders take seconds.</span><button class="btn primary" data-service="">${icon.plus} Add a service</button></div>`,
   });
   app.onclick = e => {
     const el = e.target.closest('[data-service]');
@@ -626,15 +633,15 @@ async function viewReports(id, query) {
     title: 'Reports', back: '#/more',
     body: html`
       <div class="field"><label for="r-month">Month</label><input id="r-month" type="month" value="${month}" max="2099-12" min="2000-01"></div>
-      <section class="stats">
-        <div class="stat"><span>Orders</span><b>${s.stats.orders}</b></div>
-        <div class="stat"><span>Received</span><b>${inr(s.stats.received)}</b></div>
-        <div class="stat due"><span>Balance due</span><b>${inr(s.stats.due)}</b></div>
+      <section class="strip">
+        <div class="cell"><span>Orders</span><b>${s.stats.orders}</b></div>
+        <div class="cell"><span>Received</span><b>${inr(s.stats.received)}</b></div>
+        <div class="cell due"><span>To collect</span><b>${inr(s.stats.due)}</b></div>
       </section>
-      <div class="card row between"><span>Order value this month</span><b>${inr(s.stats.revenue)}</b></div>
+      <div class="card row between"><span>Order value this month</span><b class="serif">${inr(s.stats.revenue)}</b></div>
       <div class="section-title"><h2>Top services</h2></div>
       ${s.top.length ? html`<div class="list">${s.top.map(t => html`<div class="row between"><span>${t.name} <span class="muted">× ${t.count}</span></span><b>${inr(t.revenue)}</b></div>`)}</div>`
-        : html`<div class="empty card"><b>No orders in this month</b></div>`}
+        : html`<div class="empty"><b>No orders in this month</b></div>`}
       <p class="muted small">“Received” counts payments dated in the month. “Order value” counts orders scheduled in the month, excluding cancelled ones.</p>`,
   });
   $('#r-month').addEventListener('change', e => { if (e.target.value) go('#/reports?m=' + e.target.value); });
@@ -814,7 +821,7 @@ async function route() {
   } catch (error) { if (id === renderId && error.status !== 401 && error.data?.code !== 'PASSWORD_CHANGE_REQUIRED') fail(error); }
 }
 function fail(error) {
-  shell({ title: 'Something went wrong', nav: 'today', body: html`<div class="empty card"><b>${errMsg(error)}</b><button class="btn primary" data-retry>Try again</button></div>` });
+  shell({ title: 'Something went wrong', nav: 'today', body: html`<div class="empty"><b>${errMsg(error)}</b><button class="btn primary" data-retry>Try again</button></div>` });
 }
 
 // ---------- global events ----------
