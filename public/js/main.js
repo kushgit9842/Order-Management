@@ -279,7 +279,8 @@ const periodSelect = s => html`<select class="period" id="period" aria-label="Pe
   html`<option value="${t.month}" ${t.month === s.month ? raw('selected') : ''}>${t.month === s.today.slice(0, 7) ? 'This month' : fmtDate(t.month + '-01', { month: 'long', year: 'numeric' })}</option>`)}</select>`;
 
 const summaryCards = s => html`<div class="stats">${[
-  [icon.orders, '', 'Total orders', s.stats.orders], [icon.calendar, '', 'Upcoming', s.stats.upcoming],
+  [icon.orders, '', 'Total orders', s.stats.orders], [icon.tag, '', 'Total booking amount', inr(s.stats.revenue)],
+  [icon.calendar, '', 'Upcoming', s.stats.upcoming],
   [raw('<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="m8 12 3 3 5-6"/></svg>'), 'ok', 'Completed', s.stats.completed],
   [raw('<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 5h10M7 9h10M7 5c5 0 6 3 3 6l-3 2 6 6"/></svg>'), 'ok', 'Money received', inr(s.stats.received)],
   [icon.download, 'due', 'Balance due', inr(s.stats.due)],

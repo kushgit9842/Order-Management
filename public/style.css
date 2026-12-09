@@ -293,7 +293,7 @@ input:focus, select:focus, textarea:focus { outline: 2px solid var(--accent); ou
   .shell:has(.page-head) .top-action { display: none; }
   .content { max-width: 1320px; padding: 28px 32px; margin: 0; gap: 26px; }
   .page-head { display: flex; justify-content: space-between; align-items: flex-end; gap: 16px; }
-  .stats { grid-template-columns: repeat(5, 1fr); }
+  .stats { grid-template-columns: repeat(3, 1fr); }
   .stat:last-child:nth-child(odd) { grid-column: auto; }
   .cols { grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); align-items: start; }
   .svc-grid { grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); }
