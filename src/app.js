@@ -265,7 +265,9 @@ export function createApp(db) {
                   count(*) FILTER (WHERE o.status = 'Completed')::int AS completed,
                   COALESCE(SUM(o.total - (SELECT COALESCE(SUM(p.amount),0) FROM payments p WHERE p.order_id=o.id)),0)::int AS due
                 FROM orders o WHERE o.owner_id=$1 AND o.status <> 'Cancelled' AND ($2 = 'all' OR left(o.date,7)=$2)`, [user.id, month]),
-      db.query(`SELECT COALESCE(SUM(amount),0)::int AS received FROM payments WHERE owner_id=$1 AND ($2 = 'all' OR left(date,7)=$2)`, [user.id, month]),
+      // Payments against the orders in this period, so Booked = Received + To collect always adds up.
+      db.query(`SELECT COALESCE(SUM(p.amount),0)::int AS received FROM payments p JOIN orders o ON o.id=p.order_id
+                WHERE o.owner_id=$1 AND o.status <> 'Cancelled' AND ($2 = 'all' OR left(o.date,7)=$2)`, [user.id, month]),
       db.query(`SELECT i.name, SUM(i.qty)::int AS count, SUM(i.qty*i.price)::int AS revenue
                 FROM order_items i JOIN orders o ON o.id=i.order_id
                 WHERE o.owner_id=$1 AND o.status <> 'Cancelled' AND ($2 = 'all' OR left(o.date,7)=$2)

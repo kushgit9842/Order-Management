@@ -368,3 +368,4 @@ input:focus, select:focus, textarea:focus { outline: 2px solid var(--accent); ou
 .section-title { align-items: center; }
 .row.collect .grow { min-width: 0; }
 .row.collect .grow .small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+@media (min-width: 900px) { .stats.four { grid-template-columns: repeat(4, 1fr); } }

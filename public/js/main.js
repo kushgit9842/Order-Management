@@ -726,7 +726,6 @@ async function viewReports(id, query) {
   if (id !== renderId) return;
   const peak = Math.max(1, ...s.trend.flatMap(t => [t.received, t.booked]));
   const topPeak = Math.max(1, ...s.top.map(t => t.revenue));
-  const avg = s.stats.orders ? Math.round(s.stats.revenue / s.stats.orders) : 0;
   shell({
     title: 'Reports', nav: 'reports',
     body: html`
@@ -737,9 +736,9 @@ async function viewReports(id, query) {
         ${[...s.trend].reverse().map(t => html`<option value="${t.month}" ${t.month === month ? raw('selected') : ''}>${t.month === s.today.slice(0, 7) ? 'This month' : fmtDate(t.month + '-01', { month: 'long', year: 'numeric' })}</option>`)}
         ${month !== 'all' && !s.trend.some(t => t.month === month) ? html`<option value="${month}" selected>${fmtDate(month + '-01', { month: 'long', year: 'numeric' })}</option>` : ''}
       </select></div>
-      <div class="stats">${[
+      <div class="stats four">${[
         [icon.orders, '', 'Orders', s.stats.orders], [icon.tag, '', 'Booked value', inr(s.stats.revenue)],
-        [icon.chart, '', 'Average order', inr(avg)], [icon.download, 'ok', 'Received', inr(s.stats.received)],
+        [icon.download, 'ok', 'Received', inr(s.stats.received)],
         [icon.clients, 'due', 'To collect', inr(s.stats.due)],
       ].map(([ic, tone, label, value]) => html`<div class="stat"><span class="ic ${tone}">${ic}</span><span>${label}</span><b>${value}</b></div>`)}</div>
       <div class="cols">
@@ -755,7 +754,7 @@ async function viewReports(id, query) {
               <div class="bar thin"><i data-w="${Math.round(t.revenue / topPeak * 100)}"></i></div></div>`)}</div>`
             : html`<div class="empty"><b>No orders in this month</b></div>`}</section>
       </div>
-      <p class="muted small">Received counts payments dated in the month. Booked value counts orders scheduled in the month, excluding cancelled ones.</p>`,
+      <p class="muted small">Everything here counts the orders scheduled in the period, excluding cancelled ones: Booked value = Received + To collect. The six-month chart shows money by the date it was paid.</p>`,
   });
   $('#r-month').addEventListener('change', e => { if (e.target.value) go('#/reports?m=' + e.target.value); });
 }

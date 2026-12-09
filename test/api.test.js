@@ -227,3 +227,19 @@ test('summary supports all time and lists every confirmed order from today on', 
   assert.deepEqual(all.upcoming.map(o => o.client_name), ['Far Future']);
   assert.equal((await mua.call('GET', '/api/summary?month=bogus')).status, 400);
 });
+
+test('in a month, booked value always equals received plus to collect', async () => {
+  const mua = await readyUser('books@test.dev');
+  const inMonth = await mua.call('POST', '/api/orders', order({ date: '2030-12-10', items: [{ name: 'Bridal', price: 1000000, qty: 1 }] }));
+  const other = await mua.call('POST', '/api/orders', order({ date: '2030-11-20', items: [{ name: 'Party', price: 500000, qty: 1 }] }));
+  // An advance paid in November for a December order, and a December payment for a November order.
+  await mua.call('POST', `/api/orders/${inMonth.data.id}/payments`, { amount: 300000, method: 'UPI', date: '2030-11-25' });
+  await mua.call('POST', `/api/orders/${other.data.id}/payments`, { amount: 200000, method: 'Cash', date: '2030-12-02' });
+  const dec = (await mua.call('GET', '/api/summary?month=2030-12')).data.stats;
+  assert.equal(dec.revenue, 1000000);
+  assert.equal(dec.received, 300000);
+  assert.equal(dec.due, 700000);
+  assert.equal(dec.received + dec.due, dec.revenue);
+  const all = (await mua.call('GET', '/api/summary?month=all')).data.stats;
+  assert.equal(all.received + all.due, all.revenue);
+});
