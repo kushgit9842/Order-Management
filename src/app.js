@@ -73,6 +73,12 @@ const publicUser = u => ({
   is_admin: u.is_admin, must_change_password: u.must_change_password, upi_id: u.upi_id,
 });
 
+// The last six calendar months (including this one), oldest first.
+function lastSixMonths(today) {
+  const [yy, mm] = today.split('-').map(Number);
+  return Array.from({ length: 6 }, (_, i) => new Date(Date.UTC(yy, mm - 1 - (5 - i), 1)).toISOString().slice(0, 7));
+}
+
 export function createApp(db) {
   // ---------- orders ----------
   const orderSelect = `SELECT o.*, COALESCE((SELECT SUM(p.amount) FROM payments p WHERE p.order_id = o.id), 0)::int AS paid,
@@ -99,7 +105,6 @@ export function createApp(db) {
       if (!STATUSES.includes(params.get('status'))) throw new HttpError('Invalid status.');
       add('o.status = ?', params.get('status'));
     }
-    if (params.get('client_id')) add('o.client_id = ?', uuid(params.get('client_id')));
     const search = (params.get('q') ?? '').trim().slice(0, 80);
     if (search) {
       const like = '%' + search.replace(/[%_\\]/g, m => '\\' + m) + '%';
@@ -228,33 +233,10 @@ export function createApp(db) {
       [user.id, name, category, details, price, duration, active])).rows[0];
   }
 
-  async function listClients(user, params) {
-    const values = [user.id];
-    let filter = '';
-    const search = (params.get('q') ?? '').trim().slice(0, 80);
-    if (search) {
-      values.push('%' + search.replace(/[%_\\]/g, m => '\\' + m) + '%');
-      filter = 'AND (c.name ILIKE $2 OR c.phone ILIKE $2)';
-    }
-    const { rows } = await db.query(
-      `SELECT c.id, c.name, c.phone, c.notes,
-         (SELECT count(*)::int FROM orders o WHERE o.client_id = c.id AND o.status <> 'Cancelled') AS orders,
-         (SELECT COALESCE(SUM(o.total),0)::int FROM orders o WHERE o.client_id = c.id AND o.status <> 'Cancelled')
-           - (SELECT COALESCE(SUM(p.amount),0)::int FROM payments p JOIN orders o ON o.id = p.order_id
-              WHERE o.client_id = c.id AND o.status <> 'Cancelled') AS balance
-       FROM clients c WHERE c.owner_id = $1 ${filter} ORDER BY lower(c.name) LIMIT 500`, values);
+  // Names and phones for the order form's autocomplete.
+  async function listClients(user) {
+    const { rows } = await db.query('SELECT id, name, phone FROM clients WHERE owner_id=$1 ORDER BY lower(name) LIMIT 500', [user.id]);
     return { clients: rows };
-  }
-
-  async function saveClient(user, body, id) {
-    const name = text(body, 'name', 100, true);
-    const phone = text(body, 'phone', 30);
-    const notes = text(body, 'notes', 2000);
-    const { rows } = await db.query(
-      'UPDATE clients SET name=$1,phone=$2,notes=$3 WHERE id=$4 AND owner_id=$5 RETURNING id,name,phone,notes', [name, phone, notes, id, user.id]);
-    if (!rows[0]) throw new HttpError('Client not found.', 404);
-    await db.query('UPDATE orders SET client_name=$1, client_phone=$2 WHERE client_id=$3 AND owner_id=$4', [name, phone, id, user.id]);
-    return rows[0];
   }
 
   // ---------- dashboards ----------
@@ -271,10 +253,10 @@ export function createApp(db) {
     const today = istToday();
     const month = params.get('month') ?? today.slice(0, 7);
     if (month !== 'all' && !/^20\d{2}-(0[1-9]|1[0-2])$/.test(month)) throw new HttpError('Choose a valid month.');
-    const [todayRows, upcoming, dues, stats, received, top, owed] = await Promise.all([
-      db.query(`${orderSelect} WHERE o.owner_id=$1 AND o.date=$2 AND o.status <> 'Cancelled' ORDER BY o.time`, [user.id, today]),
+    const months = lastSixMonths(today);
+    const [todayRows, upcoming, stats, received, top, owed, paid, booked, count] = await Promise.all([
+      db.query(`${orderSelect} WHERE o.owner_id=$1 AND o.date=$2 AND o.status <> 'Cancelled' ORDER BY o.created_at`, [user.id, today]),
       db.query(`${orderSelect} WHERE o.owner_id=$1 AND o.date >= $2 AND o.status = 'Confirmed' ORDER BY o.date,o.time LIMIT 20`, [user.id, today]),
-      db.query(`SELECT * FROM (${orderSelect} WHERE o.owner_id=$1 AND o.status <> 'Cancelled') x WHERE x.total > x.paid ORDER BY x.date LIMIT 20`, [user.id]),
       db.query(`SELECT count(*)::int AS orders, COALESCE(SUM(o.total),0)::int AS revenue,
                   count(*) FILTER (WHERE o.status = 'Confirmed')::int AS upcoming,
                   count(*) FILTER (WHERE o.status = 'Completed')::int AS completed,
@@ -286,14 +268,6 @@ export function createApp(db) {
                 WHERE o.owner_id=$1 AND o.status <> 'Cancelled' AND ($2 = 'all' OR left(o.date,7)=$2)
                 GROUP BY i.name ORDER BY revenue DESC LIMIT 8`, [user.id, month]),
       collect(user),
-    ]);
-    // Last six calendar months (including this one), oldest first, for the earnings trend.
-    const [yy, mm] = today.split('-').map(Number);
-    const months = Array.from({ length: 6 }, (_, i) => {
-      const d = new Date(Date.UTC(yy, mm - 1 - (5 - i), 1));
-      return d.toISOString().slice(0, 7);
-    });
-    const [paid, booked, count] = await Promise.all([
       db.query(`SELECT left(date,7) AS m, SUM(amount)::int AS v FROM payments WHERE owner_id=$1 AND left(date,7) >= $2 GROUP BY 1`, [user.id, months[0]]),
       db.query(`SELECT left(date,7) AS m, SUM(total)::int AS v FROM orders WHERE owner_id=$1 AND status <> 'Cancelled' AND left(date,7) >= $2 GROUP BY 1`, [user.id, months[0]]),
       db.query('SELECT count(*)::int AS n FROM orders WHERE owner_id=$1', [user.id]),
@@ -303,7 +277,7 @@ export function createApp(db) {
     const trend = months.map(m => ({ month: m, received: paidBy[m] ?? 0, booked: bookedBy[m] ?? 0 }));
     return {
       trend, orderCount: count.rows[0].n,
-      today, month, todayOrders: todayRows.rows, upcoming: upcoming.rows, dues: dues.rows,
+      today, month, todayOrders: todayRows.rows, upcoming: upcoming.rows,
       stats: { ...stats.rows[0], received: received.rows[0].received }, top: top.rows, owed,
     };
   }
@@ -314,9 +288,9 @@ export function createApp(db) {
     return /[",\n\r]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
   };
   async function exportCsv(user) {
-    const { rows } = await db.query(`${orderSelect} WHERE o.owner_id=$1 ORDER BY o.date, o.time`, [user.id]);
-    const head = ['Date', 'Time', 'Client', 'Phone', 'Venue', 'Status', 'Total (INR)', 'Received (INR)', 'Balance (INR)', 'Notes'];
-    const lines = [head, ...rows.map(o => [o.date, o.time, o.client_name, o.client_phone, o.venue, o.status,
+    const { rows } = await db.query(`${orderSelect} WHERE o.owner_id=$1 ORDER BY o.date, o.created_at`, [user.id]);
+    const head = ['Date', 'Client', 'Phone', 'Venue', 'Status', 'Total (INR)', 'Received (INR)', 'Balance (INR)', 'Notes'];
+    const lines = [head, ...rows.map(o => [o.date, o.client_name, o.client_phone, o.venue, o.status,
       (o.total / 100).toFixed(2), (o.paid / 100).toFixed(2), ((o.total - o.paid) / 100).toFixed(2), o.notes])];
     return new Response('﻿' + lines.map(l => l.map(csvCell).join(',')).join('\r\n'), {
       headers: {
@@ -391,14 +365,13 @@ export function createApp(db) {
     if (method === 'GET') {
       if (resource === 'me') return json({ user: publicUser(user) });
       if (resource === 'summary') return json(await summary(user, url.searchParams));
-      if (resource === 'collect') return json(await collect(user));
       if (resource === 'orders' && !id) return json(await listOrders(user, url.searchParams));
       if (resource === 'orders' && id) return json(await loadOrder(db, user, uuid(id)));
       if (resource === 'services') {
         const { rows } = await db.query('SELECT * FROM services WHERE owner_id=$1 ORDER BY category, name', [user.id]);
         return json({ services: rows });
       }
-      if (resource === 'clients' && !id) return json(await listClients(user, url.searchParams));
+      if (resource === 'clients' && !id) return json(await listClients(user));
       if (resource === 'export') return exportCsv(user);
       if (resource === 'admin' && id === 'users' && user.is_admin) {
         const { rows } = await db.query(
@@ -437,7 +410,6 @@ export function createApp(db) {
     }
     if (method === 'POST' && resource === 'services' && !id) return json(await saveService(user, body), 201);
     if ((method === 'PUT' || method === 'POST') && resource === 'services' && id) return json(await saveService(user, body, uuid(id)));
-    if ((method === 'PUT' || method === 'POST') && resource === 'clients' && id) return json(await saveClient(user, body, uuid(id)));
 
     if (resource === 'admin' && id === 'users') {
       if (!user.is_admin) throw new HttpError('Not found.', 404);

@@ -13,9 +13,6 @@ export const $$ = (selector, root = document) => [...root.querySelectorAll(selec
 
 // ---------- formatting (INR, IST) ----------
 export const todayIST = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date());
-export const nowIST = () => new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date());
-export const toMin = hhmm => Number(hhmm.slice(0, 2)) * 60 + Number(hhmm.slice(3));
-export const fromMin = m => { const t = ((m % 1440) + 1440) % 1440; return String(Math.floor(t / 60)).padStart(2, '0') + ':' + String(t % 60).padStart(2, '0'); };
 export const addDays = (ymd, n) => {
   const d = new Date(ymd + 'T00:00:00Z');
   d.setUTCDate(d.getUTCDate() + n);
@@ -33,22 +30,6 @@ export const toRupees = paise => String(paise / 100);
 const dateParts = ymd => new Date(ymd + 'T00:00:00Z');
 export const fmtDate = (ymd, opts = { weekday: 'short', day: 'numeric', month: 'short' }) =>
   new Intl.DateTimeFormat('en-IN', { ...opts, timeZone: 'UTC' }).format(dateParts(ymd));
-export const dayLabel = ymd => {
-  const t = todayIST();
-  if (ymd === t) return 'Today';
-  if (ymd === addDays(t, 1)) return 'Tomorrow';
-  if (ymd === addDays(t, -1)) return 'Yesterday';
-  return fmtDate(ymd, { weekday: 'long', day: 'numeric', month: 'short' });
-};
-export const fmtTime = hhmm => {
-  const [h, m] = hhmm.split(':').map(Number);
-  return `${h % 12 || 12}:${String(m).padStart(2, '0')} ${h < 12 ? 'am' : 'pm'}`;
-};
-export const endTime = (hhmm, duration) => {
-  const total = (Number(hhmm.slice(0, 2)) * 60 + Number(hhmm.slice(3)) + duration) % 1440;
-  return `${String(Math.floor(total / 60)).padStart(2, '0')}:${String(total % 60).padStart(2, '0')}`;
-};
-export const durationLabel = m => m % 60 === 0 ? `${m / 60} hr` : m < 60 ? `${m} min` : `${Math.floor(m / 60)} hr ${m % 60} min`;
 export const phoneDigits = phone => {
   const d = String(phone ?? '').replace(/\D/g, '');
   return d.length === 10 ? '91' + d : d;

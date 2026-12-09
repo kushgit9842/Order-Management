@@ -1,6 +1,7 @@
 // Offline support: app shell is cached; API reads fall back to the last saved copy.
 // Writes are never queued or cached. The API cache is wiped on sign-out so data never leaks between users.
-const SHELL = 'shell-v7';
+// Bump SHELL when the shell file list changes; edits to existing files arrive on the next visit.
+const SHELL = 'shell-v8';
 const DATA = 'data-v1';
 const FILES = ['/', '/index.html', '/style.css', '/js/main.js', '/js/util.js', '/js/messages.js', '/manifest.webmanifest', '/icons/icon-192.png'];
 
@@ -42,14 +43,17 @@ self.addEventListener('fetch', event => {
     return;
   }
 
-  // Static files: network first (so updates arrive immediately), cache as fallback.
+  // Static files: show the saved copy at once and refresh it in the background,
+  // so the app opens instantly even on a slow connection. Updates apply on the next open.
   event.respondWith((async () => {
-    try {
-      const response = await fetch(request);
-      if (response.ok) (await caches.open(SHELL)).put(request, response.clone());
+    const cache = await caches.open(SHELL);
+    const cached = await cache.match(request);
+    const refresh = fetch(request).then(response => {
+      if (response.ok) cache.put(request, response.clone());
       return response;
-    } catch {
-      return (await caches.match(request)) ?? (await caches.match('/index.html')) ?? Response.error();
-    }
+    });
+    if (cached) { refresh.catch(() => {}); return cached; }
+    try { return await refresh; }
+    catch { return (await cache.match('/index.html')) ?? Response.error(); }
   })());
 });

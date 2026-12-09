@@ -1,12 +1,11 @@
 import { balanceMessage, confirmationMessage } from './messages.js';
 import {
-  $, $$, ApiError, addDays, api, dayLabel, esc, fmtDate, hooks, html, inr,
+  $, $$, ApiError, addDays, api, fmtDate, hooks, html, inr,
   phoneDigits, raw, toPaise, toRupees, todayIST,
 } from './util.js';
 
 const app = $('#app');
 const state = { user: null, services: null, clients: null };
-let refocus = null; // id of a search box to refocus after its own re-render
 let renderId = 0; // guards against slow responses painting over a newer screen
 
 // ---------- icons ----------
@@ -69,7 +68,7 @@ const sideBar = () => {
   </aside>`;
 };
 
-function shell({ title, back, nav, fab, action, body }) {
+function shell({ title, back, nav, newOrder, action, body }) {
   app.innerHTML = html`
     <div class="shell">
       ${state.user ? sideBar() : ''}
@@ -79,10 +78,9 @@ function shell({ title, back, nav, fab, action, body }) {
         ${back ? html`<button class="icon-btn back" data-back="${back}" aria-label="Back">${icon.back}</button>` : ''}
         <h1>${title}</h1>
         <span class="top-action">${action ?? ''}</span>
-        ${fab ? html`<button class="btn primary top-new" data-new-order="${fab === true ? '' : fab}">${icon.plus} New order</button>` : ''}
+        ${newOrder ? html`<button class="btn primary top-new" data-new-order="">${icon.plus} New order</button>` : ''}
       </header>
       <main class="content">${body}</main>
-      ${fab ? html`<button class="fab" data-new-order="${fab === true ? '' : fab}">${icon.plus} New order</button>` : ''}
       ${nav ? navBar(nav) : ''}
     </div>`.s;
   applyBars();
@@ -162,17 +160,6 @@ const orderCard = o => html`
     <div class="amt"><b>${inr(o.total)}</b>${payBadge(o)}</div>
   </div>`;
 
-const groupByDate = orders => {
-  const groups = [];
-  for (const o of orders) {
-    const last = groups[groups.length - 1];
-    if (last?.date === o.date) last.items.push(o); else groups.push({ date: o.date, items: [o] });
-  }
-  return groups;
-};
-const groupedOrders = orders => groupByDate(orders).map(g => html`
-  <div class="day-head">${dayLabel(g.date)}</div><div class="rows">${g.items.map(o => orderCard(o))}</div>`);
-
 const emptyOrders = (message = 'No orders here yet.', hint = '') => html`
   <div class="empty"><b>${message}</b>${hint ? html`<span>${hint}</span>` : ''}<button class="btn primary" data-new-order="">${icon.plus} Add an order</button></div>`;
 
@@ -181,7 +168,7 @@ const greeting = () => {
   return h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening';
 };
 
-// ---------- next-up card ----------
+// ---------- WhatsApp / maps links ----------
 const waLink = (phone, text) => `https://wa.me/${phoneDigits(phone)}?text=${encodeURIComponent(text)}`;
 const mapsLink = venue => `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(venue)}`;
 
@@ -266,11 +253,12 @@ const summaryCards = s => html`<div class="stats">${[
 ].map(([ic, tone, label, value]) => html`<div class="stat"><span class="ic ${tone}">${ic}</span><span>${label}</span><b>${value}</b></div>`)}</div>`;
 
 async function viewToday(id, query = '') {
-  shell({ title: 'Overview', nav: 'today', fab: true, body: skeleton(4) });
+  shell({ title: 'Overview', nav: 'today', newOrder: true, body: skeleton(4) });
   const asked = new URLSearchParams(query).get('m') ?? '';
-  const s = await api('/summary' + (asked === 'all' || /^20\d{2}-(0[1-9]|1[0-2])$/.test(asked) ? '?month=' + asked : ''));
-  if (id !== renderId) return;
-  const services = await loadServices().catch(() => []);
+  const [s, services] = await Promise.all([
+    api('/summary' + (asked === 'all' || /^20\d{2}-(0[1-9]|1[0-2])$/.test(asked) ? '?month=' + asked : '')),
+    loadServices().catch(() => []),
+  ]);
   if (id !== renderId) return;
   const monthName = fmtDate(s.today, { month: 'long' });
   const first = (state.user.name || '').trim().split(/\s+/)[0];
@@ -279,7 +267,7 @@ async function viewToday(id, query = '') {
     ? html`<b>${n} ${n === 1 ? 'order' : 'orders'}</b> today${more ? `, ${more} more coming up` : ''}.`
     : more ? html`Nothing today. ${more} coming up.` : html`Your calendar is clear.`;
   shell({
-    title: 'Overview', nav: 'today', fab: true,
+    title: 'Overview', nav: 'today', newOrder: true,
     body: html`
       <section class="greet"><div class="date">${fmtDate(s.today, { weekday: 'long', day: 'numeric', month: 'long' })}</div>
         <h2>${greeting()}${first ? ', ' + first : ''}</h2><p>${line}</p></section>
@@ -303,7 +291,7 @@ const YMD = /^20\d{2}-\d{2}-\d{2}$/;
 async function viewOrders(id, query) {
   const params = new URLSearchParams(query);
   const view = params.get('due') === '1' ? 'due' : VIEWS.some(([k]) => k === params.get('f')) ? params.get('f') : 'upcoming';
-  const q = params.get('q') ?? '';
+  let q = params.get('q') ?? '';
   const from = YMD.test(params.get('from') ?? '') ? params.get('from') : '';
   const to = YMD.test(params.get('to') ?? '') ? params.get('to') : '';
   const today = todayIST();
@@ -327,7 +315,7 @@ async function viewOrders(id, query) {
     for (const [k, v] of Object.entries(patch)) v ? sp.set(k, v) : sp.delete(k);
     return '#/orders?' + sp;
   };
-  shell({ title: 'Orders', nav: 'orders', fab: true, body: html`
+  shell({ title: 'Orders', nav: 'orders', newOrder: true, body: html`
     <div class="page-head"><div><h2>Orders</h2><p>Find orders by customer, date, or status.</p></div></div>
     <section class="panel"><h2 class="panel-title">Order list</h2>
       <div class="filter-row">
@@ -341,19 +329,26 @@ async function viewOrders(id, query) {
       <div class="muted small" id="order-count">Loading…</div>
       <div id="order-list">${skeleton(3)}</div></section>
     <section class="panel" id="order-cal"></section>` });
-  const keepFocus = () => { const el = refocus && $('#' + refocus); if (el) { el.focus(); el.setSelectionRange(el.value.length, el.value.length); } refocus = null; };
-  keepFocus();
-  paintMiniCalendar(id, params, from && from === to ? from : '', link);
-  const { orders, hasMore } = await api(build(0));
-  if (id !== renderId) return;
+  // Picking a day starts a fresh search, so calendar links drop the typed text.
+  paintMiniCalendar(id, params, from && from === to ? from : '', patch => link({ ...patch, q: '' }));
   const list = $('#order-list');
   const paint = (items, more) => {
     $('#order-count').textContent = items.length ? `${items.length}${more ? '+' : ''} ${items.length === 1 && !more ? 'order' : 'orders'} found` : '';
     list.innerHTML = (items.length ? html`<div class="rows">${items.map(orderCard)}</div>` : emptyOrders(q || from || to ? 'No orders match.' : 'No orders here yet.')).s
       + (more ? '<button class="btn block" id="load-more">Load more</button>' : '');
   };
-  let all = orders;
-  paint(all, hasMore);
+  let all = [];
+  let loadId = 0;
+  // Reloads only the list (not the whole page), so typing in the search box never loses focus.
+  const load = async () => {
+    const mine = ++loadId;
+    const first = await api(build(0));
+    if (id !== renderId || mine !== loadId) return;
+    all = first.orders;
+    paint(all, first.hasMore);
+  };
+  await load();
+  if (id !== renderId) return;
   list.addEventListener('click', async e => {
     if (e.target.id !== 'load-more') return;
     e.target.disabled = true;
@@ -369,11 +364,12 @@ async function viewOrders(id, query) {
   let timer;
   $('#order-search').addEventListener('input', e => {
     clearTimeout(timer);
-    timer = setTimeout(() => {
-      history.replaceState(null, '', link({ q: e.target.value.trim() }));
-      refocus = 'order-search';
-      route();
-    }, 350);
+    timer = setTimeout(async () => {
+      q = e.target.value.trim();
+      q ? params.set('q', q) : params.delete('q');
+      history.replaceState(null, '', link({}));
+      try { await load(); } catch (error) { toast(errMsg(error), true); }
+    }, 300);
   });
 }
 
