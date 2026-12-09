@@ -328,6 +328,8 @@ export function createApp(db) {
       db.query(`${orderSelect} WHERE o.owner_id=$1 AND o.date > $2 AND o.date <= $3 AND o.status = 'Confirmed' ORDER BY o.date,o.time LIMIT 20`, [user.id, today, upto]),
       db.query(`SELECT * FROM (${orderSelect} WHERE o.owner_id=$1 AND o.status <> 'Cancelled') x WHERE x.total > x.paid ORDER BY x.date LIMIT 20`, [user.id]),
       db.query(`SELECT count(*)::int AS orders, COALESCE(SUM(o.total),0)::int AS revenue,
+                  count(*) FILTER (WHERE o.status = 'Confirmed')::int AS upcoming,
+                  count(*) FILTER (WHERE o.status = 'Completed')::int AS completed,
                   COALESCE(SUM(o.total - (SELECT COALESCE(SUM(p.amount),0) FROM payments p WHERE p.order_id=o.id)),0)::int AS due
                 FROM orders o WHERE o.owner_id=$1 AND o.status <> 'Cancelled' AND left(o.date,7)=$2`, [user.id, month]),
       db.query(`SELECT COALESCE(SUM(amount),0)::int AS received FROM payments WHERE owner_id=$1 AND left(date,7)=$2`, [user.id, month]),

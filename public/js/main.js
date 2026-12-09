@@ -53,14 +53,33 @@ function applyBars(root = app) {
   $$('[data-w]', root).forEach(el => { el.style.width = el.dataset.w + '%'; });
 }
 
+// Sidebar (wide screens only; phones use the bottom bar). The active item follows the URL.
+const SIDE = [
+  ['today', 'Overview', '#/today', 'today'], ['orders', 'Orders', '#/orders', 'orders'], ['calendar', 'Calendar', '#/calendar', 'calendar'],
+  ['clients', 'Clients', '#/clients', 'clients'], ['catalog', 'Catalog', '#/catalog', 'tag'], ['reports', 'Reports', '#/reports', 'chart'],
+  ['free', 'Am I free?', '#/free', 'calendar'], ['collect', 'To collect', '#/collect', 'download'],
+];
+const sideBar = () => {
+  const here = location.hash.replace(/^#\/?/, '').split(/[/?]/)[0] || 'today';
+  const active = ['more', 'profile', 'admin'].includes(here) ? 'profile' : here;
+  const u = state.user;
+  return html`<aside class="side" aria-label="Sidebar">
+    <a class="brand" href="#/today"><span class="logo">${icon.calendar}</span><span class="brand-name">${brand()}</span></a>
+    <nav>${SIDE.map(([key, label, href, ic]) => html`<a href="${href}" ${active === key ? raw('aria-current="page"') : ''}>${icon[ic]}<span>${label}</span></a>`)}</nav>
+    <a class="me" href="#/more" ${active === 'profile' ? raw('aria-current="page"') : ''}><span class="avatar">${(u.name || u.email || '?').trim()[0].toUpperCase()}</span><span>${u.name || u.email}</span></a>
+  </aside>`;
+};
+
 function shell({ title, back, nav, fab, action, body }) {
   app.innerHTML = html`
     <div class="shell">
+      ${state.user ? sideBar() : ''}
       ${!navigator.onLine ? html`<div class="offline-bar">Offline — showing saved data</div>` : ''}
       <header class="topbar">
         ${back ? html`<button class="icon-btn back" data-back="${back}" aria-label="Back">${icon.back}</button>` : ''}
         <h1>${title}</h1>
-        ${action ?? ''}
+        <span class="top-action">${action ?? ''}</span>
+        ${fab ? html`<button class="btn primary top-new" data-new-order="${fab === true ? '' : fab}">${icon.plus} New order</button>` : ''}
       </header>
       <main class="content">${body}</main>
       ${fab ? html`<button class="fab" data-new-order="${fab === true ? '' : fab}">${icon.plus} New order</button>` : ''}
@@ -345,9 +364,20 @@ async function markDone(orderId) {
 }
 
 // ---------- screens ----------
-async function viewToday(id) {
+const periodSelect = s => html`<select class="period" id="period" aria-label="Period">${[...s.trend].reverse().map(t =>
+  html`<option value="${t.month}" ${t.month === s.month ? raw('selected') : ''}>${t.month === s.today.slice(0, 7) ? 'This month' : fmtDate(t.month + '-01', { month: 'long', year: 'numeric' })}</option>`)}</select>`;
+
+const summaryCards = s => html`<div class="stats">${[
+  [icon.orders, '', 'Total orders', s.stats.orders], [icon.calendar, '', 'Upcoming', s.stats.upcoming],
+  [raw('<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="m8 12 3 3 5-6"/></svg>'), 'ok', 'Completed', s.stats.completed],
+  [raw('<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 5h10M7 9h10M7 5c5 0 6 3 3 6l-3 2 6 6"/></svg>'), 'ok', 'Money received', inr(s.stats.received)],
+  [icon.download, 'due', 'Balance due', inr(s.stats.due)],
+].map(([ic, tone, label, value]) => html`<div class="stat"><span class="ic ${tone}">${ic}</span><span>${label}</span><b>${value}</b></div>`)}</div>`;
+
+async function viewToday(id, query = '') {
   shell({ title: brand(), nav: 'today', fab: true, body: skeleton(4) });
-  const s = await api('/summary');
+  const asked = new URLSearchParams(query).get('m') ?? '';
+  const s = await api('/summary' + (/^20\d{2}-(0[1-9]|1[0-2])$/.test(asked) ? '?month=' + asked : ''));
   if (id !== renderId) return;
   const services = await loadServices().catch(() => []);
   if (id !== renderId) return;
@@ -371,13 +401,18 @@ async function viewToday(id) {
       </div>
       ${nextUp(s)}
       ${setupCard(s, services)}
+      <section class="stack"><div class="head-row"><h2>Order summary</h2>${periodSelect(s)}</div>${summaryCards(s)}</section>
+      <div class="cols"><div class="col">
       <section class="stack"><div class="section-title"><h2>Today</h2></div>
         ${n ? html`<div class="rows">${s.todayOrders.map(o => orderCard(o))}</div>` : html`<div class="empty"><b>Nothing booked today</b><span>Enjoy the day, or add a booking.</span><button class="btn primary" data-new-order="">${icon.plus} Add an order</button></div>`}</section>
       ${more ? html`<section class="stack"><div class="section-title"><h2>Coming up</h2><a href="#/orders">All orders</a></div>${groupedOrders(s.upcoming)}</section>` : ''}
+      </div><div class="col">
       ${tomorrowCard(s.tomorrow)}
       ${collectCard(s.owed)}
+      </div></div>
       ${moneyCard(s, monthName)}`,
   });
+  $('#period')?.addEventListener('change', e => go('#/today?m=' + e.target.value));
   app.onclick = async e => {
     if (e.target.closest('[data-install]') && installPrompt) { installPrompt.prompt(); installPrompt = null; return; }
     if (e.target.closest('[data-hide-setup]')) { try { localStorage.setItem('setup-hidden', '1'); } catch { /* private mode */ } return route(); }
@@ -394,6 +429,7 @@ async function viewOrders(id, query) {
   const params = new URLSearchParams(query);
   const filter = params.get('due') === '1' ? 'due' : params.get('f') ?? 'upcoming';
   const q = params.get('q') ?? '';
+  const day = /^20d{2}-d{2}-d{2}$/.test(params.get('d') ?? '') ? params.get('d') : '';
   const today = todayIST();
   const build = offset => {
     const sp = new URLSearchParams({ limit: '30', offset: String(offset) });
@@ -402,18 +438,24 @@ async function viewOrders(id, query) {
     if (filter === 'past') { sp.set('to', addDays(today, -1)); sp.set('sort', 'desc'); }
     if (filter === 'due') sp.set('due', '1');
     if (filter === 'all') sp.set('sort', 'desc');
+    if (day) { sp.delete('to'); sp.delete('status'); sp.delete('sort'); sp.delete('due'); sp.set('from', day); sp.set('to', day); }
     return '/orders?' + sp;
   };
   const head = html`
     <div class="chips" role="group" aria-label="Filter orders">${FILTERS.map(([key, label]) =>
-      html`<button class="chip" data-filter="${key}" aria-pressed="${filter === key}">${label}</button>`)}</div>
+      html`<button class="chip" data-filter="${key}" aria-pressed="${!day && filter === key}">${label}</button>`)}${day ? html`<button class="chip" data-filter="${filter}" aria-pressed="true">${fmtDate(day, { day: 'numeric', month: 'short' })} ✕</button>` : ''}</div>
     <input type="search" id="order-search" placeholder="Search name, phone or venue" value="${q}" aria-label="Search orders" enterkeyhint="search">`;
-  shell({ title: 'Orders', nav: 'orders', fab: true, body: html`${head}<div id="order-list">${skeleton(4)}</div>` });
+  const wide = matchMedia('(min-width: 900px)').matches;
+  shell({ title: 'Orders', nav: 'orders', fab: true, body: html`
+    <div class="page-head"><div><h2>Orders</h2><p>Find orders by customer, date, or status.</p></div></div>
+    <div class="split"><section class="panel"><h2 class="panel-title">Order list</h2>${head}<div id="order-list">${skeleton(4)}</div></section>
+      ${wide ? html`<aside class="split-aside panel" id="order-cal"></aside>` : ''}</div>` });
   const keepFocus = () => { const el = refocus && $('#' + refocus); if (el) { el.focus(); el.setSelectionRange(el.value.length, el.value.length); } refocus = null; };
   keepFocus();
   const { orders, hasMore } = await api(build(0));
   if (id !== renderId) return;
   const list = $('#order-list');
+  if (wide) paintMiniCalendar(id, params, day);
   const paint = (items, more) => {
     list.innerHTML = (items.length ? html`<div class="stack">${groupedOrders(items)}</div>` : emptyOrders(q ? 'No orders match your search.' : 'No orders here yet.')).s
       + (more ? '<button class="btn block" id="load-more">Load more</button>' : '');
@@ -441,6 +483,34 @@ async function viewOrders(id, query) {
       route();
     }, 350);
   });
+}
+
+async function paintMiniCalendar(id, params, selected) {
+  const today = todayIST();
+  const wanted = params.get('m') ?? selected.slice(0, 7);
+  const month = /^20d{2}-(0[1-9]|1[0-2])$/.test(wanted) ? wanted : today.slice(0, 7);
+  const first = new Date(month + '-01T00:00:00Z');
+  const daysIn = new Date(Date.UTC(first.getUTCFullYear(), first.getUTCMonth() + 1, 0)).getUTCDate();
+  const { orders } = await api(`/orders?from=${month}-01&to=${month}-${String(daysIn).padStart(2, '0')}&limit=200`);
+  const el = $('#order-cal');
+  if (id !== renderId || !el) return;
+  const counts = {};
+  orders.filter(o => o.status !== 'Cancelled').forEach(o => { counts[o.date] = (counts[o.date] ?? 0) + 1; });
+  const shift = n => { const d = new Date(first); d.setUTCMonth(d.getUTCMonth() + n); return d.toISOString().slice(0, 7); };
+  const keep = k => { const sp = new URLSearchParams(params); sp.set('m', k); return '#/orders?' + sp; };
+  const pick = d => { const sp = new URLSearchParams(params); sp.set('d', d); sp.set('m', month); return '#/orders?' + sp; };
+  el.innerHTML = html`
+    <div class="cal-head"><button class="icon-btn" data-go="${keep(shift(-1))}" aria-label="Previous month">${icon.back}</button>
+      <h2>${fmtDate(month + '-01', { month: 'long', year: 'numeric' })}</h2>
+      <button class="icon-btn" data-go="${keep(shift(1))}" aria-label="Next month">${icon.chev}</button></div>
+    <div class="cal" role="grid">
+      ${['S', 'M', 'T', 'W', 'T', 'F', 'S'].map(d => html`<div class="dow">${d}</div>`)}
+      ${Array.from({ length: first.getUTCDay() }, () => html`<div class="pad"></div>`)}
+      ${Array.from({ length: daysIn }, (_, i) => {
+        const d = `${month}-${String(i + 1).padStart(2, '0')}`;
+        return html`<button class="day ${d === today ? 'today' : ''}" data-go="${pick(d)}" aria-pressed="${d === selected}" aria-label="${fmtDate(d)}">${i + 1}<span class="dots">${raw('<i></i>'.repeat(Math.min(counts[d] ?? 0, 3)))}</span></button>`;
+      })}
+    </div>`.s;
 }
 
 async function viewOrder(id, orderId) {
@@ -809,10 +879,12 @@ async function viewCatalog(id) {
   shell({
     title: 'Services', back: '#/more',
     action: html`<button class="btn small primary" data-service="">${icon.plus} Add</button>`,
-    body: services.length ? html`${cats.map(c => html`<div class="day-head">${c}</div><div class="list">${services.filter(s => s.category === c).map(s => html`
-      <button class="item" data-service="${s.id}"><div class="grow"><b>${s.name}</b> ${s.active ? '' : html`<span class="badge Cancelled">Hidden</span>`}
-        <div class="muted small">${durationLabel(s.duration_min)}</div></div><b>${inr(s.price)}</b></button>`)}</div>`)}`
-      : html`<div class="empty"><b>Add the services you offer</b><span>Bridal makeup, party makeup, hairstyling… with prices, so orders take seconds.</span><button class="btn primary" data-service="">${icon.plus} Add a service</button></div>`,
+    body: html`<div class="page-head"><div><h2>Catalog</h2><p>Manage the items and prices available for orders.</p></div>
+      <button class="btn primary" data-service="">${icon.plus} Add item</button></div>${services.length ? html`${cats.map(c => html`<h3 class="cat-title">${c}</h3><div class="svc-grid">${services.filter(s => s.category === c).map(s => html`
+      <div class="svc"><h3>${s.name}${s.active ? '' : html` <span class="badge Cancelled">Hidden</span>`}</h3>
+        <div class="price">${inr(s.price)}</div><div class="muted small">${durationLabel(s.duration_min)}</div>
+        <button class="btn small" data-service="${s.id}">Edit item</button></div>`)}</div>`)}`
+      : html`<div class="empty"><b>Add the services you offer</b><span>Bridal makeup, party makeup, hairstyling… with prices, so orders take seconds.</span><button class="btn primary" data-service="">${icon.plus} Add a service</button></div>`}`,
   });
   app.onclick = e => {
     const el = e.target.closest('[data-service]');
@@ -843,23 +915,37 @@ async function viewCatalog(id) {
 
 async function viewReports(id, query) {
   const month = new URLSearchParams(query).get('m') || todayIST().slice(0, 7);
-  shell({ title: 'Reports', back: '#/more', body: skeleton(3) });
+  shell({ title: 'Reports', nav: 'reports', back: '#/more', body: skeleton(3) });
   const s = await api('/summary?month=' + month);
   if (id !== renderId) return;
+  const peak = Math.max(1, ...s.trend.flatMap(t => [t.received, t.booked]));
+  const topPeak = Math.max(1, ...s.top.map(t => t.revenue));
+  const avg = s.stats.orders ? Math.round(s.stats.revenue / s.stats.orders) : 0;
   shell({
-    title: 'Reports', back: '#/more',
+    title: 'Reports', nav: 'reports', back: '#/more',
     body: html`
-      <div class="field"><label for="r-month">Month</label><input id="r-month" type="month" value="${month}" max="2099-12" min="2000-01"></div>
-      <section class="strip">
-        <div class="cell"><span>Orders</span><b>${s.stats.orders}</b></div>
-        <div class="cell"><span>Received</span><b>${inr(s.stats.received)}</b></div>
-        <div class="cell due"><span>To collect</span><b>${inr(s.stats.due)}</b></div>
-      </section>
-      <div class="card row between"><span>Order value this month</span><b class="serif">${inr(s.stats.revenue)}</b></div>
-      <div class="section-title"><h2>Top services</h2></div>
-      ${s.top.length ? html`<div class="list">${s.top.map(t => html`<div class="row between"><span>${t.name} <span class="muted">× ${t.count}</span></span><b>${inr(t.revenue)}</b></div>`)}</div>`
-        : html`<div class="empty"><b>No orders in this month</b></div>`}
-      <p class="muted small">“Received” counts payments dated in the month. “Order value” counts orders scheduled in the month, excluding cancelled ones.</p>`,
+      <div class="page-head"><div><h2>Reports</h2><p>How your business is doing, month by month.</p></div>
+        <a class="btn" href="/api/export" download>${icon.download} Export all orders</a></div>
+      <div class="field narrow"><label for="r-month">Month</label><input id="r-month" type="month" value="${month}" max="2099-12" min="2000-01"></div>
+      <div class="stats">${[
+        [icon.orders, '', 'Orders', s.stats.orders], [icon.tag, '', 'Booked value', inr(s.stats.revenue)],
+        [icon.chart, '', 'Average order', inr(avg)], [icon.download, 'ok', 'Received', inr(s.stats.received)],
+        [icon.clients, 'due', 'To collect', inr(s.stats.due)],
+      ].map(([ic, tone, label, value]) => html`<div class="stat"><span class="ic ${tone}">${ic}</span><span>${label}</span><b>${value}</b></div>`)}</div>
+      <div class="cols">
+        <section class="panel"><h2 class="panel-title always">Last six months</h2>
+          <div class="trend-2">${s.trend.map(t => html`
+            <div><div class="row between small"><b>${fmtDate(t.month + '-01', { month: 'long', year: 'numeric' })}</b><span class="muted">${t.received ? inr(t.received) + ' received' : 'No payments'}</span></div>
+              <div class="bar thin"><i data-w="${Math.round(t.booked / peak * 100)}"></i></div>
+              <div class="bar thin rec"><i data-w="${Math.round(t.received / peak * 100)}"></i></div>
+              <div class="muted small">Booked ${inr(t.booked)}</div></div>`)}</div></section>
+        <section class="panel"><h2 class="panel-title always">Top services in ${fmtDate(month + '-01', { month: 'long' })}</h2>
+          ${s.top.length ? html`<div class="trend-2">${s.top.map(t => html`
+            <div><div class="row between"><span>${t.name} <span class="muted">× ${t.count}</span></span><b>${inr(t.revenue)}</b></div>
+              <div class="bar thin"><i data-w="${Math.round(t.revenue / topPeak * 100)}"></i></div></div>`)}</div>`
+            : html`<div class="empty"><b>No orders in this month</b></div>`}</section>
+      </div>
+      <p class="muted small">Received counts payments dated in the month. Booked value counts orders scheduled in the month, excluding cancelled ones.</p>`,
   });
   $('#r-month').addEventListener('change', e => { if (e.target.value) go('#/reports?m=' + e.target.value); });
 }
@@ -1025,7 +1111,7 @@ async function route() {
   const [, path = 'today', arg] = location.hash.replace(/^#\/?/, '/').split('?')[0].split('/');
   const query = location.hash.split('?')[1] ?? '';
   try {
-    if (path === 'today' || path === '') await viewToday(id);
+    if (path === 'today' || path === '') await viewToday(id, query);
     else if (path === 'orders' && arg) await viewOrder(id, arg);
     else if (path === 'orders') await viewOrders(id, query);
     else if (path === 'calendar') await viewCalendar(id, query);

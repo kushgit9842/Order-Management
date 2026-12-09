@@ -1,6 +1,6 @@
 // Offline support: app shell is cached; API reads fall back to the last saved copy.
 // Writes are never queued or cached. The API cache is wiped on sign-out so data never leaks between users.
-const SHELL = 'shell-v2';
+const SHELL = 'shell-v3';
 const DATA = 'data-v1';
 const FILES = ['/', '/index.html', '/style.css', '/js/main.js', '/js/util.js', '/js/messages.js', '/manifest.webmanifest', '/icons/icon-192.png'];
 
