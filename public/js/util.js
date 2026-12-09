@@ -13,6 +13,9 @@ export const $$ = (selector, root = document) => [...root.querySelectorAll(selec
 
 // ---------- formatting (INR, IST) ----------
 export const todayIST = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date());
+export const nowIST = () => new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date());
+export const toMin = hhmm => Number(hhmm.slice(0, 2)) * 60 + Number(hhmm.slice(3));
+export const fromMin = m => { const t = ((m % 1440) + 1440) % 1440; return String(Math.floor(t / 60)).padStart(2, '0') + ':' + String(t % 60).padStart(2, '0'); };
 export const addDays = (ymd, n) => {
   const d = new Date(ymd + 'T00:00:00Z');
   d.setUTCDate(d.getUTCDate() + n);

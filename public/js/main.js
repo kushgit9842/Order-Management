@@ -1,6 +1,6 @@
 import {
   $, $$, ApiError, addDays, api, dayLabel, durationLabel, endTime, esc, fmtDate, fmtTime, hooks, html, inr,
-  phoneDigits, raw, toPaise, toRupees, todayIST,
+  fromMin, nowIST, phoneDigits, raw, toMin, toPaise, toRupees, todayIST,
 } from './util.js';
 
 const app = $('#app');
@@ -161,6 +161,46 @@ const greeting = () => {
   return h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening';
 };
 
+// ---------- next-up card ----------
+const waLink = (phone, text) => `https://wa.me/${phoneDigits(phone)}?text=${encodeURIComponent(text)}`;
+const mapsLink = venue => `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(venue)}`;
+
+function nextUp(s) {
+  const now = toMin(nowIST());
+  const live = s.todayOrders.filter(o => o.status === 'Confirmed');
+  const current = live.find(o => toMin(o.time) <= now && now < toMin(o.time) + o.duration_min);
+  const o = current ?? live.find(x => toMin(x.time) > now) ?? s.upcoming[0];
+  if (!o) return '';
+  const today = o.date === s.today;
+  const wait = toMin(o.time) - now;
+  const buffer = state.user.buffer_min;
+  let headline;
+  if (current) headline = 'Happening now';
+  else if (today) headline = wait < 60 ? `In ${wait} min` : `In ${Math.floor(wait / 60)} hr${wait % 60 ? ' ' + (wait % 60) + ' min' : ''}`;
+  else headline = dayLabel(o.date);
+  const leave = !current && today && o.venue && wait > buffer ? fromMin(toMin(o.time) - buffer) : '';
+  const hi = 'Hi ' + o.client_name + ', I am on my way. See you soon!';
+  return html`<section class="nextup">
+    <div class="nu-top"><span class="nu-label">${current ? 'Now' : 'Next up'}</span><b class="nu-when">${headline}</b></div>
+    <a class="nu-who" href="#/orders/${o.id}">${o.client_name}</a>
+    <div class="nu-meta">${fmtTime(o.time)} – ${fmtTime(endTime(o.time, o.duration_min))}${o.venue ? ' · ' + o.venue : ''}</div>
+    ${leave ? html`<div class="nu-leave">Leave by <b>${fmtTime(leave)}</b> to arrive on time</div>` : ''}
+    <div class="quick">
+      ${o.client_phone ? html`<a href="tel:${o.client_phone}">${icon.phone}Call</a><a target="_blank" rel="noopener" href="${waLink(o.client_phone, hi)}">${icon.chat}On my way</a>` : ''}
+      ${o.venue ? html`<a target="_blank" rel="noopener" href="${mapsLink(o.venue)}">${icon.pin}Directions</a>` : ''}
+      ${today && toMin(o.time) <= now ? html`<button data-done="${o.id}">Mark done</button>` : ''}
+    </div></section>`;
+}
+
+async function markDone(orderId) {
+  const o = await api('/orders/' + orderId);
+  await api('/orders/' + orderId, { method: 'PUT', body: {
+    client_name: o.client_name, client_phone: o.client_phone, date: o.date, time: o.time, duration_min: o.duration_min,
+    venue: o.venue, notes: o.notes, discount: o.discount, status: 'Completed', allowConflict: true,
+    items: o.items.map(i => ({ service_id: i.service_id, name: i.name, price: i.price, qty: i.qty })),
+  } });
+}
+
 // ---------- screens ----------
 async function viewToday(id) {
   shell({ title: brand(), nav: 'today', fab: true, body: skeleton(4) });
@@ -181,6 +221,7 @@ async function viewToday(id) {
     body: html`
       <section class="greet"><div class="date">${fmtDate(s.today, { weekday: 'long', day: 'numeric', month: 'long' })}</div>
         <h2>${greeting()}${first ? ', ' + first : ''}</h2><p>${line}</p></section>
+      ${nextUp(s)}
       ${!services.length ? html`<div class="notice">Add your services and prices once, and new orders take seconds. <a href="#/catalog"><b>Set up services</b></a></div>` : ''}
       <section class="stack"><div class="section-title"><h2>Today</h2></div>
         ${n ? html`<div class="rows">${s.todayOrders.map(o => orderCard(o))}</div>` : html`<div class="empty"><b>Nothing booked today</b><span>Enjoy the day, or add a booking.</span><button class="btn primary" data-new-order="">${icon.plus} Add an order</button></div>`}</section>
@@ -194,6 +235,13 @@ async function viewToday(id) {
           <div class="cell"><span>Received</span><b>${inr(s.stats.received)}</b></div>
           <div class="cell due"><span>To collect</span><b>${inr(s.stats.due)}</b></div></div></section>`,
   });
+  app.onclick = async e => {
+    const done = e.target.closest('[data-done]');
+    if (!done) return;
+    done.disabled = true;
+    try { await markDone(done.dataset.done); toast('Marked as completed'); route(); }
+    catch (error) { toast(errMsg(error), true); done.disabled = false; }
+  };
 }
 
 const FILTERS = [['upcoming', 'Upcoming'], ['past', 'Past'], ['due', 'Unpaid'], ['all', 'All']];

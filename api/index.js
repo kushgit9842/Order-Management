@@ -1,4 +1,4 @@
-import { openDb } from '../src/db.js';
+import { migrate, openDb } from '../src/db.js';
 import { createApp } from '../src/app.js';
 
 let app;
@@ -9,7 +9,9 @@ export default {
       if (!app) {
         const url = process.env.DATABASE_URL?.trim();
         if (!url) return Response.json({ error: 'The database is not configured.' }, { status: 503 });
-        app = createApp(await openDb({ url }));
+        const db = await openDb({ url });
+        await migrate(db); // applies any new migrations once per cold start
+        app = createApp(db);
       }
       return await app(request);
     } catch (error) {
