@@ -139,12 +139,38 @@ const val = (form, name) => (form.elements[name]?.value ?? '').trim();
 
 // ---------- data ----------
 async function loadServices(force = false) {
-  if (!state.services || force) state.services = (await api('/services')).services;
+  if (!state.services || force) { const data = await api('/services'); memo.set('/services', data); state.services = data.services; }
   return state.services;
 }
 async function loadClients(force = false) {
   if (!state.clients || force) state.clients = (await api('/clients')).clients;
   return state.clients;
+}
+// The last response for each URL. A screen you have already seen opens from this at once,
+// then the fresh copy replaces it only if something changed. Any save clears it.
+const memo = new Map();
+const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+async function swr(id, path, { skeleton, paint, wait }) {
+  const hit = memo.get(path);
+  if (hit) paint(hit); else skeleton();
+  const [data] = await Promise.all([api(path), wait]);
+  memo.set(path, data);
+  if (id !== renderId || (hit && same(hit, data))) return;
+  const y = window.scrollY;
+  paint(data);
+  if (hit) window.scrollTo(0, y);
+}
+// Right after sign-in: fetch what the next taps need, so "New order" and the tabs open without waiting.
+let warmed = false;
+function warm() {
+  if (warmed) return;
+  warmed = true;
+  loadServices().catch(() => {});
+  loadClients().catch(() => {});
+  setTimeout(() => {
+    const paths = ['/orders?' + new URLSearchParams({ limit: '30', offset: '0', from: todayIST(), status: 'Confirmed' }), '/summary?month=' + todayIST().slice(0, 7)];
+    for (const p of paths) if (!memo.has(p)) api(p).then(d => memo.set(p, d)).catch(() => {});
+  }, 600);
 }
 const brand = () => state.user.business_name || state.user.name || 'My orders';
 
@@ -287,16 +313,16 @@ const summaryCards = s => html`<div class="stats">${[
 ].map(([ic, tone, label, value]) => html`<div class="stat"><span class="ic ${tone}">${ic}</span><span>${label}</span><b>${value}</b></div>`)}</div>`;
 
 async function viewToday(id, query = '') {
-  shell({ title: 'Overview', nav: 'today', newOrder: true, body: skeleton(4) });
   const asked = new URLSearchParams(query).get('m') ?? '';
-  const [s, services] = await Promise.all([
-    api('/summary' + (asked === 'all' || /^20\d{2}-(0[1-9]|1[0-2])$/.test(asked) ? '?month=' + asked : '')),
-    loadServices().catch(() => []),
-  ]);
-  if (id !== renderId) return;
+  const servicesReady = loadServices().catch(() => []);
+  await swr(id, '/summary' + (asked === 'all' || /^20\d{2}-(0[1-9]|1[0-2])$/.test(asked) ? '?month=' + asked : ''), {
+    skeleton: () => shell({ title: 'Overview', nav: 'today', newOrder: true, body: skeleton(4) }),
+    wait: servicesReady,
+    paint: s => {
+  const services = state.services ?? [];
   const monthName = fmtDate(s.today, { month: 'long' });
   const first = (state.user.name || '').trim().split(/\s+/)[0];
-  const n = s.todayOrders.length, more = s.upcoming.filter(o => o.date > s.today).length;
+  const n = s.todayCount, more = s.upcoming.filter(o => o.date > s.today).length;
   const line = n
     ? html`<b>${n} ${n === 1 ? 'order' : 'orders'}</b> today${more ? `, ${more} more coming up` : ''}.`
     : more ? html`Nothing today. ${more} coming up.` : html`Your calendar is clear.`;
@@ -324,6 +350,7 @@ async function viewToday(id, query = '') {
     if (e.target.closest('[data-install]') && installPrompt) { installPrompt.prompt(); installPrompt = null; return; }
     if (e.target.closest('[data-hide-setup]')) { try { localStorage.setItem('setup-hidden', '1'); } catch { /* private mode */ } route(); }
   };
+}});
 }
 
 const VIEWS = [['upcoming', 'Upcoming'], ['all', 'All orders'], ['past', 'Past'], ['due', 'Unpaid'], ['Confirmed', 'Confirmed'], ['Completed', 'Completed'], ['Cancelled', 'Cancelled']];
@@ -381,9 +408,11 @@ async function viewOrders(id, query) {
   let loadId = 0;
   // Reloads only the list (not the whole page), so typing in the search box never loses focus.
   const load = async () => {
-    const mine = ++loadId;
-    const first = await api(build(0));
-    if (id !== renderId || mine !== loadId) return;
+    const mine = ++loadId, path = build(0), hit = memo.get(path);
+    if (hit) { all = hit.orders; paint(all, hit.hasMore); }
+    const first = await api(path);
+    memo.set(path, first);
+    if (id !== renderId || mine !== loadId || (hit && same(hit, first))) return;
     all = first.orders;
     paint(all, first.hasMore);
   };
@@ -441,9 +470,7 @@ async function paintMiniCalendar(id, params, selected, link) {
 }
 
 async function viewOrder(id, orderId) {
-  shell({ title: 'Order', back: '#/orders', body: skeleton(3) });
-  const o = await api('/orders/' + orderId);
-  if (id !== renderId) return;
+  await swr(id, '/orders/' + orderId, { skeleton: () => shell({ title: 'Order', back: '#/orders', body: skeleton(3) }), paint: o => {
   const balance = o.total - o.paid;
   const pct = o.total ? Math.min(100, Math.round(o.paid / o.total * 100)) : 100;
   const wa = phoneDigits(o.client_phone);
@@ -506,6 +533,7 @@ async function viewOrder(id, orderId) {
       } catch (error) { toast(errMsg(error), true); }
     }
   };
+}});
 }
 
 function paymentForm(order) {
@@ -591,7 +619,7 @@ async function orderForm({ order, prefill = {} } = {}) {
         ...(editing ? { status: val(form, 'status') } : {}),
       };
       const result = await (editing ? api('/orders/' + order.id, { method: 'PUT', body: payload }) : api('/orders', { method: 'POST', body: payload }));
-      state.clients = null;
+      state.clients = null; loadClients().catch(() => {});
       let paid = 0;
       if (!editing) {
         const advance = toPaise(val(form, 'advance') || '0');
@@ -682,9 +710,8 @@ function viewMore() {
 }
 
 async function viewCatalog(id) {
-  shell({ title: 'Catalog', nav: 'catalog', body: skeleton(3) });
-  const services = await loadServices(true);
-  if (id !== renderId) return;
+  await swr(id, '/services', { skeleton: () => shell({ title: 'Catalog', nav: 'catalog', body: skeleton(3) }), paint: ({ services }) => {
+  state.services = services;
   const cats = [...new Set(services.map(s => s.category))];
   shell({
     title: 'Catalog', nav: 'catalog',
@@ -718,13 +745,12 @@ async function viewCatalog(id) {
       },
     });
   };
+}});
 }
 
 async function viewReports(id, query) {
   const month = new URLSearchParams(query).get('m') || todayIST().slice(0, 7);
-  shell({ title: 'Reports', nav: 'reports', body: skeleton(3) });
-  const s = await api('/summary?month=' + month);
-  if (id !== renderId) return;
+  await swr(id, '/summary?month=' + month, { skeleton: () => shell({ title: 'Reports', nav: 'reports', body: skeleton(3) }), paint: s => {
   const peak = Math.max(1, ...s.trend.flatMap(t => [t.received, t.booked]));
   const topPeak = Math.max(1, ...s.top.map(t => t.revenue));
   shell({
@@ -758,6 +784,7 @@ async function viewReports(id, query) {
       <p class="muted small">Everything here counts the orders scheduled in the period, excluding cancelled ones: Booked value = Received + To collect. The six-month chart shows money by the date it was paid.</p>`,
   });
   $('#r-month').addEventListener('change', e => { if (e.target.value) go('#/reports?m=' + e.target.value); });
+}});
 }
 
 function viewProfile() {
@@ -846,7 +873,7 @@ async function viewAdmin(id) {
 
 // ---------- auth screens ----------
 function viewLogin(message = '') {
-  state.user = null; state.services = null; state.clients = null;
+  state.user = null; state.services = null; state.clients = null; memo.clear(); warmed = false;
   app.onclick = null;
   app.innerHTML = html`
     <main class="auth"><img class="logo" src="/icons/icon-192.png" alt="" width="72" height="72">
@@ -903,6 +930,7 @@ async function logout() {
 }
 hooks.onUnauthorized = () => { if (state.user) { navigator.serviceWorker?.controller?.postMessage('clear-api-cache'); viewLogin('Your session ended. Please sign in again.'); } };
 hooks.onPasswordChange = () => viewForcePassword();
+hooks.onWrite = () => memo.clear();
 
 // ---------- router ----------
 async function route() {
@@ -915,6 +943,7 @@ async function route() {
     if (!state.user) return;
   }
   if (state.user.must_change_password) return viewForcePassword();
+  warm();
   const [, path = 'today', arg] = location.hash.replace(/^#\/?/, '/').split('?')[0].split('/');
   const query = location.hash.split('?')[1] ?? '';
   try {

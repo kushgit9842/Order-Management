@@ -243,3 +243,15 @@ test('in a month, booked value always equals received plus to collect', async ()
   const all = (await mua.call('GET', '/api/summary?month=all')).data.stats;
   assert.equal(all.received + all.due, all.revenue);
 });
+
+test('summary counts today\'s orders, ignoring cancelled ones', async () => {
+  const { istToday } = await import('../src/app.js');
+  const mua = await readyUser('today@test.dev');
+  const today = istToday();
+  await mua.call('POST', '/api/orders', order({ date: today }));
+  await mua.call('POST', '/api/orders', order({ date: today, client_name: 'Second' }));
+  await mua.call('POST', '/api/orders', order({ date: today, client_name: 'Gone', status: 'Cancelled' }));
+  const s = (await mua.call('GET', '/api/summary')).data;
+  assert.equal(s.todayCount, 2);
+  assert.equal(s.orderCount, 3);
+});

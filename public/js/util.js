@@ -39,7 +39,7 @@ export const phoneDigits = phone => {
 export class ApiError extends Error {
   constructor(message, status, data) { super(message); this.status = status; this.data = data; }
 }
-export const hooks = { onUnauthorized: () => {}, onPasswordChange: () => {} };
+export const hooks = { onUnauthorized: () => {}, onPasswordChange: () => {}, onWrite: () => {} };
 
 export async function api(path, { method = 'GET', body } = {}) {
   let response;
@@ -53,7 +53,7 @@ export async function api(path, { method = 'GET', body } = {}) {
     throw new ApiError(navigator.onLine ? 'Could not reach the server. Try again.' : 'You are offline. Reconnect to save changes.', 0, {});
   }
   const data = await response.json().catch(() => ({}));
-  if (response.ok) return data;
+  if (response.ok) { if (method !== 'GET') hooks.onWrite(); return data; }
   if (response.status === 401 && !path.startsWith('/auth/login')) hooks.onUnauthorized();
   if (response.status === 403 && data.code === 'PASSWORD_CHANGE_REQUIRED') hooks.onPasswordChange();
   throw new ApiError(data.error ?? 'Something went wrong.', response.status, data);

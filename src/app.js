@@ -257,33 +257,39 @@ export function createApp(db) {
     const month = params.get('month') ?? today.slice(0, 7);
     if (month !== 'all' && !/^20\d{2}-(0[1-9]|1[0-2])$/.test(month)) throw new HttpError('Choose a valid month.');
     const months = lastSixMonths(today);
-    const [todayRows, upcoming, stats, received, top, owed, paid, booked, count] = await Promise.all([
-      db.query(`${orderSelect} WHERE o.owner_id=$1 AND o.date=$2 AND o.status <> 'Cancelled' ORDER BY o.created_at`, [user.id, today]),
+    // Five queries, all in flight at once, so the page costs about one database round trip.
+    const [upcoming, agg, top, owed, trendRows] = await Promise.all([
       db.query(`${orderSelect} WHERE o.owner_id=$1 AND o.date >= $2 AND o.status = 'Confirmed' ORDER BY o.date,o.time LIMIT 200`, [user.id, today]),
-      db.query(`SELECT count(*)::int AS orders, COALESCE(SUM(o.total),0)::int AS revenue,
-                  count(*) FILTER (WHERE o.status = 'Confirmed')::int AS upcoming,
-                  count(*) FILTER (WHERE o.status = 'Completed')::int AS completed,
-                  COALESCE(SUM(o.total - (SELECT COALESCE(SUM(p.amount),0) FROM payments p WHERE p.order_id=o.id)),0)::int AS due
-                FROM orders o WHERE o.owner_id=$1 AND o.status <> 'Cancelled' AND ($2 = 'all' OR left(o.date,7)=$2)`, [user.id, month]),
-      // Payments against the orders in this period, so Booked = Received + To collect always adds up.
-      db.query(`SELECT COALESCE(SUM(p.amount),0)::int AS received FROM payments p JOIN orders o ON o.id=p.order_id
-                WHERE o.owner_id=$1 AND o.status <> 'Cancelled' AND ($2 = 'all' OR left(o.date,7)=$2)`, [user.id, month]),
+      // Period totals, the all-time order count and today's count in a single pass.
+      // Received counts payments on the period's orders, so Booked = Received + To collect always adds up.
+      db.query(`SELECT
+          count(*) FILTER (WHERE o.status <> 'Cancelled' AND ($2 = 'all' OR left(o.date,7)=$2))::int AS orders,
+          COALESCE(SUM(o.total) FILTER (WHERE o.status <> 'Cancelled' AND ($2 = 'all' OR left(o.date,7)=$2)),0)::int AS revenue,
+          count(*) FILTER (WHERE o.status = 'Confirmed' AND ($2 = 'all' OR left(o.date,7)=$2))::int AS upcoming,
+          count(*) FILTER (WHERE o.status = 'Completed' AND ($2 = 'all' OR left(o.date,7)=$2))::int AS completed,
+          COALESCE(SUM(o.total - o.paid) FILTER (WHERE o.status <> 'Cancelled' AND ($2 = 'all' OR left(o.date,7)=$2)),0)::int AS due,
+          COALESCE(SUM(o.paid) FILTER (WHERE o.status <> 'Cancelled' AND ($2 = 'all' OR left(o.date,7)=$2)),0)::int AS received,
+          count(*)::int AS order_count,
+          count(*) FILTER (WHERE o.date = $3 AND o.status <> 'Cancelled')::int AS today_count
+        FROM (SELECT o.*, COALESCE((SELECT SUM(p.amount) FROM payments p WHERE p.order_id = o.id), 0) AS paid
+              FROM orders o WHERE o.owner_id=$1) o`, [user.id, month, today]),
       db.query(`SELECT i.name, SUM(i.qty)::int AS count, SUM(i.qty*i.price)::int AS revenue
                 FROM order_items i JOIN orders o ON o.id=i.order_id
                 WHERE o.owner_id=$1 AND o.status <> 'Cancelled' AND ($2 = 'all' OR left(o.date,7)=$2)
                 GROUP BY i.name ORDER BY revenue DESC LIMIT 8`, [user.id, month]),
       collect(user),
-      db.query(`SELECT left(date,7) AS m, SUM(amount)::int AS v FROM payments WHERE owner_id=$1 AND left(date,7) >= $2 GROUP BY 1`, [user.id, months[0]]),
-      db.query(`SELECT left(date,7) AS m, SUM(total)::int AS v FROM orders WHERE owner_id=$1 AND status <> 'Cancelled' AND left(date,7) >= $2 GROUP BY 1`, [user.id, months[0]]),
-      db.query('SELECT count(*)::int AS n FROM orders WHERE owner_id=$1', [user.id]),
+      // Booked (by order date) and paid (by payment date) per month, for the six-month chart.
+      db.query(`SELECT m, SUM(booked)::int AS booked, SUM(received)::int AS received FROM (
+          SELECT left(date,7) AS m, total AS booked, 0 AS received FROM orders WHERE owner_id=$1 AND status <> 'Cancelled' AND left(date,7) >= $2
+          UNION ALL
+          SELECT left(date,7), 0, amount FROM payments WHERE owner_id=$1 AND left(date,7) >= $2) x GROUP BY m`, [user.id, months[0]]),
     ]);
-    const pick = rows => Object.fromEntries(rows.map(r => [r.m, r.v]));
-    const paidBy = pick(paid.rows), bookedBy = pick(booked.rows);
-    const trend = months.map(m => ({ month: m, received: paidBy[m] ?? 0, booked: bookedBy[m] ?? 0 }));
+    const by = Object.fromEntries(trendRows.rows.map(r => [r.m, r]));
+    const trend = months.map(m => ({ month: m, received: by[m]?.received ?? 0, booked: by[m]?.booked ?? 0 }));
+    const { order_count, today_count, ...stats } = agg.rows[0];
     return {
-      trend, orderCount: count.rows[0].n,
-      today, month, todayOrders: todayRows.rows, upcoming: upcoming.rows,
-      stats: { ...stats.rows[0], received: received.rows[0].received }, top: top.rows, owed,
+      trend, orderCount: order_count, today, month, todayCount: today_count,
+      upcoming: upcoming.rows, stats, top: top.rows, owed,
     };
   }
 

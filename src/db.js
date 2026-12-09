@@ -9,7 +9,7 @@ export async function openDb({ url, dataDir } = {}) {
     const { default: pg } = await import('pg');
     const pool = new pg.Pool({
       connectionString: url,
-      max: 3,
+      max: 6,
       idleTimeoutMillis: 10_000,
       connectionTimeoutMillis: 10_000,
     });
