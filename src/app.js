@@ -271,13 +271,22 @@ export function createApp(db) {
   }
 
   // ---------- dashboards ----------
+  async function collect(user) {
+    const { rows } = await db.query(
+      `SELECT x.client_id, max(x.client_name) AS name, max(x.client_phone) AS phone, count(*)::int AS orders,
+              SUM(x.total - x.paid)::int AS due, MIN(x.date) AS oldest
+       FROM (${orderSelect} WHERE o.owner_id=$1 AND o.status <> 'Cancelled') x
+       WHERE x.total > x.paid GROUP BY x.client_id ORDER BY MIN(x.date)`, [user.id]);
+    return { clients: rows, total: rows.reduce((sum, c) => sum + c.due, 0) };
+  }
+
   async function summary(user, params) {
     const today = istToday();
     const month = params.get('month') ?? today.slice(0, 7);
     if (!/^20\d{2}-(0[1-9]|1[0-2])$/.test(month)) throw new HttpError('Choose a valid month.');
     const weekEnd = new Date(Date.now() + 7 * 86_400_000);
     const upto = istToday(weekEnd);
-    const [todayRows, upcoming, dues, stats, received, top] = await Promise.all([
+    const [todayRows, upcoming, dues, stats, received, top, owed] = await Promise.all([
       db.query(`${orderSelect} WHERE o.owner_id=$1 AND o.date=$2 AND o.status <> 'Cancelled' ORDER BY o.time`, [user.id, today]),
       db.query(`${orderSelect} WHERE o.owner_id=$1 AND o.date > $2 AND o.date <= $3 AND o.status = 'Confirmed' ORDER BY o.date,o.time LIMIT 20`, [user.id, today, upto]),
       db.query(`SELECT * FROM (${orderSelect} WHERE o.owner_id=$1 AND o.status <> 'Cancelled') x WHERE x.total > x.paid ORDER BY x.date LIMIT 20`, [user.id]),
@@ -289,10 +298,11 @@ export function createApp(db) {
                 FROM order_items i JOIN orders o ON o.id=i.order_id
                 WHERE o.owner_id=$1 AND o.status <> 'Cancelled' AND left(o.date,7)=$2
                 GROUP BY i.name ORDER BY revenue DESC LIMIT 8`, [user.id, month]),
+      collect(user),
     ]);
     return {
       today, month, todayOrders: todayRows.rows, upcoming: upcoming.rows, dues: dues.rows,
-      stats: { ...stats.rows[0], received: received.rows[0].received }, top: top.rows,
+      stats: { ...stats.rows[0], received: received.rows[0].received }, top: top.rows, owed,
     };
   }
 
@@ -379,6 +389,7 @@ export function createApp(db) {
     if (method === 'GET') {
       if (resource === 'me') return json({ user: publicUser(user) });
       if (resource === 'summary') return json(await summary(user, url.searchParams));
+      if (resource === 'collect') return json(await collect(user));
       if (resource === 'orders' && !id) return json(await listOrders(user, url.searchParams));
       if (resource === 'orders' && id) return json(await loadOrder(db, user, uuid(id)));
       if (resource === 'services') {

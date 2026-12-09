@@ -184,3 +184,19 @@ test('profile saves UPI id and goal, and rejects a malformed UPI id', async () =
   assert.equal(ok.data.user.upi_id, 'u.studio@okbank');
   assert.equal((await mua.call('GET', '/api/me')).data.user.monthly_goal, 5000000);
 });
+
+test('money to collect groups balances per client and stays private', async () => {
+  const a = await readyUser('collect-a@test.dev');
+  const b = await readyUser('collect-b@test.dev');
+  const one = await a.call('POST', '/api/orders', order({ date: '2030-06-01', total: undefined }));
+  await a.call('POST', '/api/orders', order({ date: '2030-06-02', time: '15:00' }));
+  await a.call('POST', `/api/orders/${one.data.id}/payments`, { amount: 400000, method: 'UPI', date: '2030-06-01' });
+  const res = await a.call('GET', '/api/collect');
+  assert.equal(res.status, 200);
+  assert.equal(res.data.clients.length, 1);
+  assert.equal(res.data.clients[0].orders, 2);
+  assert.equal(res.data.clients[0].due, 1600000);
+  assert.equal(res.data.total, 1600000);
+  assert.equal((await a.call('GET', '/api/summary')).data.owed.total, 1600000);
+  assert.deepEqual((await b.call('GET', '/api/collect')).data.clients, []);
+});

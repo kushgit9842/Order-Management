@@ -193,6 +193,37 @@ function nextUp(s) {
     </div></section>`;
 }
 
+const daysSince = ymd => Math.round((Date.parse(todayIST() + 'T00:00:00Z') - Date.parse(ymd + 'T00:00:00Z')) / 86_400_000);
+const since = oldest => { const d = daysSince(oldest); return d > 0 ? `${d} ${d === 1 ? 'day' : 'days'} overdue` : d === 0 ? 'Due today' : 'Upcoming booking'; };
+
+function collectRow(c) {
+  return html`<div class="row collect"><a class="grow" href="#/clients/${c.client_id}"><b>${c.name}</b>
+    <div class="muted small">${since(c.oldest)}${c.orders > 1 ? ' · ' + c.orders + ' orders' : ''}</div></a>
+    <b class="st due">${inr(c.due)}</b>
+    ${c.phone ? html`<a class="icon-btn wa" target="_blank" rel="noopener" aria-label="Remind ${c.name} on WhatsApp" href="${waLink(c.phone, balanceMessage(c, state.user))}">${icon.chat}</a>` : ''}</div>`;
+}
+
+function collectCard(owed) {
+  if (!owed.clients.length) return '';
+  return html`<section class="stack"><div class="section-title"><h2>To collect</h2><a href="#/collect">See all</a></div>
+    <div class="card collect-total"><span class="muted">Pending from ${owed.clients.length} ${owed.clients.length === 1 ? 'client' : 'clients'}</span><b class="serif">${inr(owed.total)}</b></div>
+    <div class="list">${owed.clients.slice(0, 3).map(collectRow)}</div></section>`;
+}
+
+async function viewCollect(id) {
+  shell({ title: 'Money to collect', back: '#/today', body: skeleton(3) });
+  const owed = await api('/collect');
+  if (id !== renderId) return;
+  shell({
+    title: 'Money to collect', back: '#/today',
+    body: owed.clients.length ? html`
+      <div class="card collect-total"><span class="muted">Total pending</span><b class="serif">${inr(owed.total)}</b></div>
+      <p class="muted small">Tap the chat icon to send a polite reminder with your UPI ID. It opens in WhatsApp for you to send.${state.user.upi_id ? '' : html` <a href="#/profile"><b>Add your UPI ID</b></a> so it is included.`}</p>
+      <div class="list">${owed.clients.map(collectRow)}</div>`
+      : html`<div class="empty"><b>Nothing pending</b><span>Every booking is fully paid.</span></div>`,
+  });
+}
+
 async function markDone(orderId) {
   const o = await api('/orders/' + orderId);
   await api('/orders/' + orderId, { method: 'PUT', body: {
@@ -227,10 +258,7 @@ async function viewToday(id) {
       <section class="stack"><div class="section-title"><h2>Today</h2></div>
         ${n ? html`<div class="rows">${s.todayOrders.map(o => orderCard(o))}</div>` : html`<div class="empty"><b>Nothing booked today</b><span>Enjoy the day, or add a booking.</span><button class="btn primary" data-new-order="">${icon.plus} Add an order</button></div>`}</section>
       ${more ? html`<section class="stack"><div class="section-title"><h2>Coming up</h2><a href="#/orders">All orders</a></div>${groupedOrders(s.upcoming)}</section>` : ''}
-      ${dues.length ? html`<section class="stack"><div class="section-title"><h2>Still to collect</h2><a href="#/orders?due=1">See all</a></div>
-        <div class="list">${dues.slice(0, 5).map(o => html`
-          <a class="item" href="#/orders/${o.id}"><div class="grow"><b>${o.client_name}</b><div class="muted small">${fmtDate(o.date)}</div></div>
-          <b class="st due">${inr(o.total - o.paid)}</b>${chevEnd}</a>`)}</div></section>` : ''}
+      ${collectCard(s.owed)}
       <section class="stack"><div class="section-title"><h2>${monthName}</h2><a href="#/reports">Details</a></div>
         <div class="strip"><div class="cell"><span>Orders</span><b>${s.stats.orders}</b></div>
           <div class="cell"><span>Received</span><b>${inr(s.stats.received)}</b></div>
@@ -887,6 +915,7 @@ async function route() {
     else if (path === 'clients' && arg) await viewClient(id, arg);
     else if (path === 'clients') await viewClients(id, query);
     else if (path === 'more') viewMore();
+    else if (path === 'collect') await viewCollect(id);
     else if (path === 'catalog') await viewCatalog(id);
     else if (path === 'reports') await viewReports(id, query);
     else if (path === 'profile') viewProfile();
