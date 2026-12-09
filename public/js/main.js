@@ -87,9 +87,9 @@ function shell({ title, back, nav, newOrder, action, body }) {
   window.scrollTo(0, 0);
 }
 const navBar = active => html`<nav class="nav" aria-label="Main">${[
-  ['today', 'Overview', '#/today'], ['orders', 'Orders', '#/orders'], ['catalog', 'Catalog', '#/catalog'],
-  ['reports', 'Reports', '#/reports'], ['more', 'More', '#/more'],
-].map(([key, label, href]) => html`<a href="${href}" ${active === key ? raw('aria-current="page"') : ''}>${icon[key]}<span>${label}</span></a>`)}</nav>`;
+  ['today', 'Overview', '#/today', 'today'], ['orders', 'Orders', '#/orders', 'orders'], ['catalog', 'Catalog', '#/catalog', 'tag'],
+  ['reports', 'Reports', '#/reports', 'chart'], ['more', 'More', '#/more', 'more'],
+].map(([key, label, href, ic]) => html`<a href="${href}" ${active === key ? raw('aria-current="page"') : ''}>${icon[ic]}<span>${label}</span></a>`)}</nav>`;
 
 const skeleton = n => html`<div class="stack">${Array.from({ length: n }, () => html`<div class="skeleton"></div>`)}</div>`;
 
@@ -642,12 +642,12 @@ function viewMore() {
 }
 
 async function viewCatalog(id) {
-  shell({ title: 'Services', back: '#/more', body: skeleton(3) });
+  shell({ title: 'Catalog', nav: 'catalog', body: skeleton(3) });
   const services = await loadServices(true);
   if (id !== renderId) return;
   const cats = [...new Set(services.map(s => s.category))];
   shell({
-    title: 'Catalog', back: '#/more',
+    title: 'Catalog', nav: 'catalog',
     action: html`<button class="btn small primary" data-service="">${icon.plus} Add</button>`,
     body: html`<div class="page-head"><div><h2>Catalog</h2><p>Manage the items and prices available for orders.</p></div>
       <button class="btn primary" data-service="">${icon.plus} Add item</button></div>${services.length ? html`${cats.map(c => html`<h3 class="cat-title">${c}</h3><div class="svc-grid">${services.filter(s => s.category === c).map(s => html`
@@ -682,14 +682,14 @@ async function viewCatalog(id) {
 
 async function viewReports(id, query) {
   const month = new URLSearchParams(query).get('m') || todayIST().slice(0, 7);
-  shell({ title: 'Reports', nav: 'reports', back: '#/more', body: skeleton(3) });
+  shell({ title: 'Reports', nav: 'reports', body: skeleton(3) });
   const s = await api('/summary?month=' + month);
   if (id !== renderId) return;
   const peak = Math.max(1, ...s.trend.flatMap(t => [t.received, t.booked]));
   const topPeak = Math.max(1, ...s.top.map(t => t.revenue));
   const avg = s.stats.orders ? Math.round(s.stats.revenue / s.stats.orders) : 0;
   shell({
-    title: 'Reports', nav: 'reports', back: '#/more',
+    title: 'Reports', nav: 'reports',
     body: html`
       <div class="page-head"><div><h2>Reports</h2><p>How your business is doing, month by month.</p></div>
         <a class="btn" href="/api/export" download>${icon.download} Export all orders</a></div>
