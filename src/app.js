@@ -169,8 +169,6 @@ export function createApp(db) {
         }
       }
       if (status === 'Confirmed' && body.allowConflict !== true) {
-        const off = await t.query('SELECT note FROM blocked_dates WHERE owner_id=$1 AND date=$2', [user.id, d]);
-        if (off.rows[0]) throw new HttpError('You marked this day as not available.', 409, { conflict: { blocked: true, note: off.rows[0].note } });
         const { rows } = await t.query(
           `SELECT id, client_name, time, duration_min FROM orders
            WHERE owner_id=$1 AND date=$2 AND status='Confirmed' AND id <> $3`,
@@ -273,41 +271,6 @@ export function createApp(db) {
     return rows[0];
   }
 
-  // ---------- availability ----------
-  const DAY_START = 6 * 60, DAY_END = 22 * 60, MIN_GAP = 60;
-  const hhmm = m => String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0');
-  async function freeOn(user, d) {
-    const [orders, block] = await Promise.all([
-      db.query(`${orderSelect} WHERE o.owner_id=$1 AND o.date=$2 AND o.status='Confirmed' ORDER BY o.time`, [user.id, d]),
-      db.query('SELECT id, note FROM blocked_dates WHERE owner_id=$1 AND date=$2', [user.id, d]),
-    ]);
-    const gaps = [];
-    let cursor = DAY_START;
-    for (const o of orders.rows) {
-      const start = minutes(o.time) - user.buffer_min;
-      if (start - cursor >= MIN_GAP) gaps.push({ from: cursor, to: start });
-      cursor = Math.max(cursor, minutes(o.time) + o.duration_min + user.buffer_min);
-    }
-    if (DAY_END - cursor >= MIN_GAP) gaps.push({ from: cursor, to: DAY_END });
-    return {
-      date: d, orders: orders.rows, block: block.rows[0] ?? null,
-      gaps: block.rows[0] ? [] : gaps.map(g => ({ from: hhmm(g.from), to: hhmm(g.to) })),
-    };
-  }
-
-  async function addBlocks(user, body) {
-    const from = date(body.date);
-    const to = body.end_date ? date(body.end_date) : from;
-    const note = text(body, 'note', 120);
-    const days = Math.round((Date.parse(to) - Date.parse(from)) / 86_400_000);
-    if (days < 0 || days > 60) throw new HttpError('Choose an end date up to 60 days after the start.');
-    for (let i = 0; i <= days; i++) {
-      const d = new Date(Date.parse(from) + i * 86_400_000).toISOString().slice(0, 10);
-      await db.query('INSERT INTO blocked_dates(owner_id,date,note) VALUES ($1,$2,$3) ON CONFLICT (owner_id,date) DO UPDATE SET note=$3', [user.id, d, note]);
-    }
-    return { ok: true, days: days + 1 };
-  }
-
   // ---------- dashboards ----------
   async function collect(user) {
     const { rows } = await db.query(
@@ -322,7 +285,7 @@ export function createApp(db) {
     const today = istToday();
     const month = params.get('month') ?? today.slice(0, 7);
     if (month !== 'all' && !/^20\d{2}-(0[1-9]|1[0-2])$/.test(month)) throw new HttpError('Choose a valid month.');
-    const [todayRows, upcoming, dues, stats, received, top, owed, tomorrowRows] = await Promise.all([
+    const [todayRows, upcoming, dues, stats, received, top, owed] = await Promise.all([
       db.query(`${orderSelect} WHERE o.owner_id=$1 AND o.date=$2 AND o.status <> 'Cancelled' ORDER BY o.time`, [user.id, today]),
       db.query(`${orderSelect} WHERE o.owner_id=$1 AND o.date >= $2 AND o.status = 'Confirmed' ORDER BY o.date,o.time LIMIT 20`, [user.id, today]),
       db.query(`SELECT * FROM (${orderSelect} WHERE o.owner_id=$1 AND o.status <> 'Cancelled') x WHERE x.total > x.paid ORDER BY x.date LIMIT 20`, [user.id]),
@@ -337,7 +300,6 @@ export function createApp(db) {
                 WHERE o.owner_id=$1 AND o.status <> 'Cancelled' AND ($2 = 'all' OR left(o.date,7)=$2)
                 GROUP BY i.name ORDER BY revenue DESC LIMIT 8`, [user.id, month]),
       collect(user),
-      db.query(`${orderSelect} WHERE o.owner_id=$1 AND o.date=$2 AND o.status = 'Confirmed' ORDER BY o.time`, [user.id, istToday(new Date(Date.now() + 86_400_000))]),
     ]);
     // Last six calendar months (including this one), oldest first, for the earnings trend.
     const [yy, mm] = today.split('-').map(Number);
@@ -356,7 +318,7 @@ export function createApp(db) {
     return {
       trend, goal: user.monthly_goal, orderCount: count.rows[0].n,
       today, month, todayOrders: todayRows.rows, upcoming: upcoming.rows, dues: dues.rows,
-      stats: { ...stats.rows[0], received: received.rows[0].received }, top: top.rows, owed, tomorrow: tomorrowRows.rows,
+      stats: { ...stats.rows[0], received: received.rows[0].received }, top: top.rows, owed,
     };
   }
 
@@ -444,11 +406,6 @@ export function createApp(db) {
       if (resource === 'me') return json({ user: publicUser(user) });
       if (resource === 'summary') return json(await summary(user, url.searchParams));
       if (resource === 'collect') return json(await collect(user));
-      if (resource === 'free') return json(await freeOn(user, date(url.searchParams.get('date'))));
-      if (resource === 'blocks') {
-        const { rows } = await db.query('SELECT id, date, note FROM blocked_dates WHERE owner_id=$1 AND date >= $2 ORDER BY date LIMIT 200', [user.id, istToday()]);
-        return json({ blocks: rows });
-      }
       if (resource === 'orders' && !id) return json(await listOrders(user, url.searchParams));
       if (resource === 'orders' && id) return json(await loadOrder(db, user, uuid(id)));
       if (resource === 'services') {
@@ -492,12 +449,6 @@ export function createApp(db) {
     if (method === 'DELETE' && resource === 'payments' && id) {
       const { rows } = await db.query('DELETE FROM payments WHERE id=$1 AND owner_id=$2 RETURNING id', [uuid(id), user.id]);
       if (!rows[0]) throw new HttpError('Payment not found.', 404);
-      return json({ ok: true });
-    }
-    if (method === 'POST' && resource === 'blocks' && !id) return json(await addBlocks(user, body), 201);
-    if (method === 'DELETE' && resource === 'blocks' && id) {
-      const { rows } = await db.query('DELETE FROM blocked_dates WHERE id=$1 AND owner_id=$2 RETURNING id', [uuid(id), user.id]);
-      if (!rows[0]) throw new HttpError('Not found.', 404);
       return json({ ok: true });
     }
     if (method === 'POST' && resource === 'services' && !id) return json(await saveService(user, body), 201);

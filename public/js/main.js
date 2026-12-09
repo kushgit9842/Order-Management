@@ -55,9 +55,8 @@ function applyBars(root = app) {
 
 // Sidebar (wide screens only; phones use the bottom bar). The active item follows the URL.
 const SIDE = [
-  ['today', 'Overview', '#/today', 'today'], ['orders', 'Orders', '#/orders', 'orders'], ['calendar', 'Calendar', '#/calendar', 'calendar'],
-  ['clients', 'Clients', '#/clients', 'clients'], ['catalog', 'Catalog', '#/catalog', 'tag'], ['reports', 'Reports', '#/reports', 'chart'],
-  ['free', 'Am I free?', '#/free', 'calendar'], ['collect', 'To collect', '#/collect', 'download'],
+  ['today', 'Overview', '#/today', 'today'], ['orders', 'Orders', '#/orders', 'orders'],
+  ['catalog', 'Catalog', '#/catalog', 'tag'], ['reports', 'Reports', '#/reports', 'chart'],
 ];
 const sideBar = () => {
   const here = location.hash.replace(/^#\/?/, '').split(/[/?]/)[0] || 'today';
@@ -90,8 +89,8 @@ function shell({ title, back, nav, fab, action, body }) {
   window.scrollTo(0, 0);
 }
 const navBar = active => html`<nav class="nav" aria-label="Main">${[
-  ['today', 'Today', '#/today'], ['orders', 'Orders', '#/orders'], ['calendar', 'Calendar', '#/calendar'],
-  ['clients', 'Clients', '#/clients'], ['more', 'More', '#/more'],
+  ['today', 'Overview', '#/today'], ['orders', 'Orders', '#/orders'], ['catalog', 'Catalog', '#/catalog'],
+  ['reports', 'Reports', '#/reports'], ['more', 'More', '#/more'],
 ].map(([key, label, href]) => html`<a href="${href}" ${active === key ? raw('aria-current="page"') : ''}>${icon[key]}<span>${label}</span></a>`)}</nav>`;
 
 const skeleton = n => html`<div class="stack">${Array.from({ length: n }, () => html`<div class="skeleton"></div>`)}</div>`;
@@ -217,8 +216,8 @@ const daysSince = ymd => Math.round((Date.parse(todayIST() + 'T00:00:00Z') - Dat
 const since = oldest => { const d = daysSince(oldest); return d > 0 ? `${d} ${d === 1 ? 'day' : 'days'} overdue` : d === 0 ? 'Due today' : 'Upcoming booking'; };
 
 function collectRow(c) {
-  return html`<div class="row collect"><a class="grow" href="#/clients/${c.client_id}"><b>${c.name}</b>
-    <div class="muted small">${since(c.oldest)}${c.orders > 1 ? ' · ' + c.orders + ' orders' : ''}</div></a>
+  return html`<div class="row collect"><div class="grow"><b>${c.name}</b>
+    <div class="muted small">${since(c.oldest)}${c.orders > 1 ? ' · ' + c.orders + ' orders' : ''}</div></div>
     <b class="st due">${inr(c.due)}</b>
     ${c.phone ? html`<a class="icon-btn wa" target="_blank" rel="noopener" aria-label="Remind ${c.name} on WhatsApp" href="${waLink(c.phone, balanceMessage(c, state.user))}">${icon.chat}</a>` : ''}</div>`;
 }
@@ -282,76 +281,9 @@ function upcomingCard(list) {
 
 function collectCard(owed) {
   if (!owed.clients.length) return '';
-  return html`<section class="stack"><div class="section-title"><h2>To collect</h2><a href="#/collect">See all</a></div>
+  return html`<section class="stack"><div class="section-title"><h2>To collect</h2></div>
     <div class="card collect-total"><span class="muted">Pending from ${owed.clients.length} ${owed.clients.length === 1 ? 'client' : 'clients'}</span><b class="serif">${inr(owed.total)}</b></div>
     <div class="list">${owed.clients.slice(0, 3).map(collectRow)}</div></section>`;
-}
-
-async function viewCollect(id) {
-  shell({ title: 'Money to collect', back: '#/today', body: skeleton(3) });
-  const owed = await api('/collect');
-  if (id !== renderId) return;
-  shell({
-    title: 'Money to collect', back: '#/today',
-    body: owed.clients.length ? html`
-      <div class="card collect-total"><span class="muted">Total pending</span><b class="serif">${inr(owed.total)}</b></div>
-      <p class="muted small">Tap the chat icon to send a polite reminder with your UPI ID. It opens in WhatsApp for you to send.${state.user.upi_id ? '' : html` <a href="#/profile"><b>Add your UPI ID</b></a> so it is included.`}</p>
-      <div class="list">${owed.clients.map(collectRow)}</div>`
-      : html`<div class="empty"><b>Nothing pending</b><span>Every booking is fully paid.</span></div>`,
-  });
-}
-
-const minsOf = hhmm => Number(hhmm.slice(0, 2)) * 60 + Number(hhmm.slice(3));
-async function viewFree(id, query) {
-  const asked = new URLSearchParams(query).get('d') ?? '';
-  const d = /^20\d{2}-\d{2}-\d{2}$/.test(asked) ? asked : todayIST();
-  shell({ title: 'Am I free?', back: '#/today', body: skeleton(3) });
-  const [day, { blocks }] = await Promise.all([api('/free?date=' + d), api('/blocks')]);
-  if (id !== renderId) return;
-  const verdict = day.block ? 'Not available' : day.orders.length === 0 ? 'Free all day' : day.gaps.length ? 'Partly free' : 'Fully booked';
-  const tone = day.block || !day.gaps.length ? 'busy' : day.orders.length ? 'part' : 'free';
-  shell({
-    title: 'Am I free?', back: '#/today',
-    body: html`
-      <div class="field"><label for="free-date">Pick a date</label><input id="free-date" type="date" value="${d}"></div>
-      <section class="card verdict ${tone}"><div class="muted small">${fmtDate(d, { weekday: 'long', day: 'numeric', month: 'long' })}</div>
-        <b class="serif">${verdict}</b>${day.block?.note ? html`<div class="muted">${day.block.note}</div>` : ''}</section>
-      ${day.orders.length ? html`<div class="section-title"><h2>Booked</h2></div><div class="rows">${day.orders.map(o => orderCard(o))}</div>` : ''}
-      ${day.gaps.length ? html`<div class="section-title"><h2>Open slots</h2></div><div class="list">${day.gaps.map(g => html`<div class="row between"><span>${fmtTime(g.from)} – ${fmtTime(g.to)}</span><span class="muted small">${durationLabel(minsOf(g.to) - minsOf(g.from))}</span></div>`)}</div>
-        <p class="muted small">Slots keep your ${state.user.buffer_min}-minute travel buffer around bookings. Showing 6 am to 10 pm.</p>` : ''}
-      <div class="stack">
-        ${day.block ? html`<button class="btn block" data-unblock="${day.block.id}">Make this day available</button>`
-          : html`<button class="btn primary block" data-new-order="${d}">${icon.plus} Add an order on this day</button><button class="btn block" data-block="${d}">Mark as not available</button>`}
-      </div>
-      <div class="section-title"><h2>Your days off</h2></div>
-      ${blocks.length ? html`<div class="list">${blocks.map(b => html`<div class="row"><a class="grow plain" href="#/free?d=${b.date}"><b>${fmtDate(b.date, { weekday: 'short', day: 'numeric', month: 'short' })}</b><div class="muted small">${b.note || 'Not available'}</div></a>
-        <button class="icon-btn" data-unblock="${b.id}" aria-label="Remove day off">${icon.trash}</button></div>`)}</div>`
-        : html`<p class="muted">No days off marked. Block leave, travel or festival days so you never double-book.</p>`}
-      <button class="btn block" data-block-range="">Block several days</button>`,
-  });
-  $('#free-date').addEventListener('change', e => { if (e.target.value) go('#/free?d=' + e.target.value); });
-  app.onclick = async e => {
-    const un = e.target.closest('[data-unblock]');
-    if (un) {
-      try { await api('/blocks/' + un.dataset.unblock, { method: 'DELETE' }); toast('Day is available again'); route(); }
-      catch (error) { toast(errMsg(error), true); }
-      return;
-    }
-    const one = e.target.closest('[data-block]');
-    const range = e.target.closest('[data-block-range]');
-    if (!one && !range) return;
-    const start = one ? one.dataset.block : d;
-    openSheet({
-      title: range ? 'Block several days' : 'Mark as not available', submit: 'Save',
-      body: html`<div class="grid2">${field(range ? 'From' : 'Date', html`<input id="b-from" type="date" name="from" required value="${start}">`, 'b-from')}
-        ${range ? field('To', html`<input id="b-to" type="date" name="to" required value="${start}">`, 'b-to') : ''}</div>
-        ${field('Note (optional)', html`<input id="b-note" name="note" maxlength="120" placeholder="e.g. Out of town">`, 'b-note')}`,
-      onSubmit: async (form, { close }) => {
-        await api('/blocks', { method: 'POST', body: { date: val(form, 'from'), end_date: range ? val(form, 'to') : '', note: val(form, 'note') } });
-        close(); toast('Saved'); route();
-      },
-    });
-  };
 }
 
 async function markDone(orderId) {
@@ -392,11 +324,6 @@ async function viewToday(id, query = '') {
     body: html`
       <section class="greet"><div class="date">${fmtDate(s.today, { weekday: 'long', day: 'numeric', month: 'long' })}</div>
         <h2>${greeting()}${first ? ', ' + first : ''}</h2><p>${line}</p></section>
-      <div class="quick home-quick">
-        <button data-new-order="">${icon.plus}New order</button>
-        <a href="#/free">${icon.calendar}Am I free?</a>
-        <a href="#/collect">${icon.chart}To collect</a>
-      </div>
       ${nextUp(s)}
       ${setupCard(s, services)}
       <section class="stack"><div class="head-row"><h2>Order summary</h2>${periodSelect(s)}</div>${summaryCards(s)}</section>
@@ -692,8 +619,7 @@ async function orderForm({ order, prefill = {} } = {}) {
       catch (error) {
         const c = error.data?.conflict;
         if (!c) throw error;
-        if (c.blocked) { if (!confirm('You marked this day as not available' + (c.note ? ` (${c.note})` : '') + '. Save anyway?')) return; }
-        else if (!confirm(`This overlaps ${c.client_name} at ${fmtTime(c.time)} (${durationLabel(c.duration_min)}). Save anyway?`)) return;
+        if (!confirm(`This overlaps ${c.client_name} at ${fmtTime(c.time)} (${durationLabel(c.duration_min)}). Save anyway?`)) return;
         result = await send({ allowConflict: true });
       }
       state.clients = null;
@@ -766,93 +692,6 @@ async function orderForm({ order, prefill = {} } = {}) {
     const rm = e.target.closest('[data-remove]');
     if (rm) { rows.splice(Number(rm.dataset.remove), 1); repaint(); }
   });
-}
-
-async function viewCalendar(id, query) {
-  const params = new URLSearchParams(query);
-  const today = todayIST();
-  const month = /^20\d{2}-(0[1-9]|1[0-2])$/.test(params.get('m') ?? '') ? params.get('m') : today.slice(0, 7);
-  const selected = params.get('d')?.startsWith(month) ? params.get('d') : (today.startsWith(month) ? today : month + '-01');
-  shell({ title: 'Calendar', nav: 'calendar', fab: selected, body: skeleton(3) });
-  const first = new Date(month + '-01T00:00:00Z');
-  const daysIn = new Date(Date.UTC(first.getUTCFullYear(), first.getUTCMonth() + 1, 0)).getUTCDate();
-  const { orders } = await api(`/orders?from=${month}-01&to=${month}-${String(daysIn).padStart(2, '0')}&limit=200`);
-  if (id !== renderId) return;
-  const live = orders.filter(o => o.status !== 'Cancelled');
-  const counts = {};
-  live.forEach(o => { counts[o.date] = (counts[o.date] ?? 0) + 1; });
-  const shift = n => { const d = new Date(first); d.setUTCMonth(d.getUTCMonth() + n); return d.toISOString().slice(0, 7); };
-  const dayOrders = orders.filter(o => o.date === selected);
-  shell({
-    title: 'Calendar', nav: 'calendar', fab: selected,
-    body: html`
-      <div class="cal-head"><button class="icon-btn" data-go="#/calendar?m=${shift(-1)}" aria-label="Previous month">${icon.back}</button>
-        <h2>${fmtDate(month + '-01', { month: 'long', year: 'numeric' })}</h2>
-        <button class="icon-btn" data-go="#/calendar?m=${shift(1)}" aria-label="Next month">${icon.chev}</button></div>
-      <div class="cal" role="grid">
-        ${['S', 'M', 'T', 'W', 'T', 'F', 'S'].map(d => html`<div class="dow">${d}</div>`)}
-        ${Array.from({ length: first.getUTCDay() }, () => html`<div class="pad"></div>`)}
-        ${Array.from({ length: daysIn }, (_, i) => {
-          const d = `${month}-${String(i + 1).padStart(2, '0')}`;
-          return html`<button class="day ${d === today ? 'today' : ''}" data-go="#/calendar?m=${month}&d=${d}" aria-pressed="${d === selected}" aria-label="${fmtDate(d)}${counts[d] ? ', ' + counts[d] + ' orders' : ''}">${i + 1}<span class="dots">${raw('<i></i>'.repeat(Math.min(counts[d] ?? 0, 3)))}</span></button>`;
-        })}
-      </div>
-      <div class="section-title"><h2>${dayLabel(selected)}</h2></div>
-      ${dayOrders.length ? html`<div class="rows">${dayOrders.map(o => orderCard(o))}</div>` : html`<div class="empty"><b>A free day</b><span>Nothing booked on ${fmtDate(selected)}.</span></div>`}`,
-  });
-}
-
-async function viewClients(id, query) {
-  const q = new URLSearchParams(query).get('q') ?? '';
-  shell({ title: 'Clients', nav: 'clients', fab: true, body: html`<input type="search" id="client-search" placeholder="Search clients" value="${q}" aria-label="Search clients"><div id="client-list">${skeleton(4)}</div>` });
-  if (refocus === 'client-search') { const el = $('#client-search'); el.focus(); el.setSelectionRange(el.value.length, el.value.length); refocus = null; }
-  const { clients } = await api('/clients' + (q ? '?q=' + encodeURIComponent(q) : ''));
-  if (id !== renderId) return;
-  $('#client-list').innerHTML = (clients.length ? html`<div class="list">${clients.map(c => html`
-    <a class="item" href="#/clients/${c.id}"><div class="grow"><b>${c.name}</b><div class="muted small">${c.phone || 'No phone'} · ${c.orders} order${c.orders === 1 ? '' : 's'}</div></div>
-      ${c.balance > 0 ? html`<span class="badge due">${inr(c.balance)} due</span>` : ''}</a>`)}</div>`
-    : html`<div class="empty"><b>${q ? 'No clients match.' : 'No clients yet.'}</b><span>Clients are added automatically when you save an order.</span></div>`).s;
-  let timer;
-  $('#client-search').addEventListener('input', e => {
-    clearTimeout(timer);
-    timer = setTimeout(() => { history.replaceState(null, '', '#/clients' + (e.target.value.trim() ? '?q=' + encodeURIComponent(e.target.value.trim()) : '')); refocus = 'client-search'; route(); }, 350);
-  });
-}
-
-async function viewClient(id, clientId) {
-  shell({ title: 'Client', back: '#/clients', body: skeleton(3) });
-  const [{ clients }, { orders }] = await Promise.all([api('/clients'), api(`/orders?client_id=${clientId}&sort=desc&limit=100`)]);
-  if (id !== renderId) return;
-  const c = clients.find(x => x.id === clientId);
-  if (!c) return go('#/clients');
-  shell({
-    title: c.name, back: '#/clients',
-    action: html`<button class="icon-btn" data-edit-client aria-label="Edit client">${raw('<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg>')}</button>`,
-    body: html`
-      <div class="card stack">
-        <dl class="kv"><dt>Phone</dt><dd>${c.phone || '—'}</dd><dt>Orders</dt><dd>${c.orders}</dd><dt>Balance due</dt><dd>${inr(Math.max(0, c.balance))}</dd></dl>
-        ${c.notes ? html`<p class="muted">${c.notes}</p>` : ''}
-        <div class="actions">${c.phone ? html`<a class="btn small" href="tel:${c.phone}">${icon.phone} Call</a>
-          <a class="btn small" target="_blank" rel="noopener" href="https://wa.me/${phoneDigits(c.phone)}">${icon.chat} WhatsApp</a>` : ''}
-          <button class="btn small primary" data-new-order="">${icon.plus} New order</button></div>
-      </div>
-      <div class="section-title"><h2>History</h2></div>
-      ${orders.length ? html`<div class="rows">${orders.map(o => orderCard(o, { showDate: true }))}</div>` : html`<div class="empty"><b>No orders yet</b></div>`}`,
-  });
-  app.onclick = e => {
-    if (e.target.closest('[data-new-order]')) { e.stopPropagation(); orderForm({ prefill: { client_name: c.name, client_phone: c.phone } }); return; }
-    if (!e.target.closest('[data-edit-client]')) return;
-    openSheet({
-      title: 'Edit client',
-      body: html`${field('Name', html`<input id="c-name" name="name" required maxlength="100" value="${c.name}">`, 'c-name')}
-        ${field('Phone', html`<input id="c-phone" name="phone" type="tel" maxlength="30" value="${c.phone}">`, 'c-phone')}
-        ${field('Notes', html`<textarea id="c-notes" name="notes" maxlength="2000">${c.notes}</textarea>`, 'c-notes')}`,
-      onSubmit: async (form, { close }) => {
-        await api('/clients/' + c.id, { method: 'PUT', body: { name: val(form, 'name'), phone: val(form, 'phone'), notes: val(form, 'notes') } });
-        state.clients = null; close(); toast('Client saved'); route();
-      },
-    });
-  };
 }
 
 let installPrompt;
@@ -1125,12 +964,7 @@ async function route() {
     if (path === 'today' || path === '') await viewToday(id, query);
     else if (path === 'orders' && arg) await viewOrder(id, arg);
     else if (path === 'orders') await viewOrders(id, query);
-    else if (path === 'calendar') await viewCalendar(id, query);
-    else if (path === 'clients' && arg) await viewClient(id, arg);
-    else if (path === 'clients') await viewClients(id, query);
     else if (path === 'more') viewMore();
-    else if (path === 'free') await viewFree(id, query);
-    else if (path === 'collect') await viewCollect(id);
     else if (path === 'catalog') await viewCatalog(id);
     else if (path === 'reports') await viewReports(id, query);
     else if (path === 'profile') viewProfile();

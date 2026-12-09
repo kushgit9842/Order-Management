@@ -201,36 +201,6 @@ test('money to collect groups balances per client and stays private', async () =
   assert.deepEqual((await b.call('GET', '/api/collect')).data.clients, []);
 });
 
-test('summary lists tomorrow\'s confirmed orders for reminders', async () => {
-  const mua = await readyUser('tomorrow@test.dev');
-  const t = new Date(Date.now() + 86_400_000 + 5.5 * 3_600_000).toISOString().slice(0, 10);
-  await mua.call('POST', '/api/orders', order({ date: t, client_name: 'Next Day' }));
-  await mua.call('POST', '/api/orders', order({ date: t, time: '16:00', client_name: 'Cancelled One', status: 'Cancelled' }));
-  const res = await mua.call('GET', '/api/summary');
-  assert.deepEqual(res.data.tomorrow.map(o => o.client_name), ['Next Day']);
-});
-
-test('availability: open slots respect the travel buffer, days off block bookings and stay private', async () => {
-  const mua = await readyUser('free@test.dev');
-  const other = await readyUser('free-other@test.dev');
-  await mua.call('POST', '/api/orders', order({ date: '2030-07-01', time: '10:00', duration_min: 120 }));
-  const day = (await mua.call('GET', '/api/free?date=2030-07-01')).data;
-  assert.deepEqual(day.gaps, [{ from: '06:00', to: '09:30' }, { from: '12:30', to: '22:00' }]);
-
-  const made = await mua.call('POST', '/api/blocks', { date: '2030-07-05', end_date: '2030-07-06', note: 'Out of town' });
-  assert.equal(made.data.days, 2);
-  const blocked = await mua.call('POST', '/api/orders', order({ date: '2030-07-05' }));
-  assert.equal(blocked.status, 409);
-  assert.equal(blocked.data.conflict.blocked, true);
-  assert.equal((await mua.call('POST', '/api/orders', order({ date: '2030-07-05', allowConflict: true }))).status, 201);
-
-  const { blocks } = (await mua.call('GET', '/api/blocks')).data;
-  assert.equal(blocks.length, 2);
-  assert.equal((await other.call('DELETE', '/api/blocks/' + blocks[0].id)).status, 404);
-  assert.deepEqual((await other.call('GET', '/api/blocks')).data.blocks, []);
-  assert.equal((await mua.call('DELETE', '/api/blocks/' + blocks[0].id)).status, 200);
-});
-
 test('summary returns a six-month earnings trend and the goal', async () => {
   const mua = await readyUser('trend@test.dev');
   await mua.call('POST', '/api/me', { name: 'T', business_name: '', phone: '', buffer_min: 30, upi_id: '', monthly_goal: 2000000 });
