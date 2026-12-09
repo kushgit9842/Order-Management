@@ -45,6 +45,12 @@ function toast(message, isError = false) {
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => { el.className = ''; }, 2600);
 }
+// Shows a spinner on a button and blocks double taps while its action runs.
+async function working(button, task) {
+  button.classList.add('loading'); button.disabled = true;
+  try { return await task(); }
+  finally { button.classList.remove('loading'); button.disabled = false; }
+}
 const errMsg = e => e instanceof ApiError ? e.message : 'Something went wrong. Please try again.';
 const go = hash => { if (location.hash === hash) route(); else location.hash = hash; };
 
@@ -122,11 +128,11 @@ function openSheet({ title, body, submit = 'Save', onSubmit, onMount, cancel = '
     form.addEventListener('submit', async e => {
       e.preventDefault();
       const button = $('button[type=submit]', form);
-      button.disabled = true;
       showError('');
-      try { await onSubmit(form, { close, showError }); }
-      catch (error) { showError(errMsg(error)); }
-      finally { button.disabled = false; }
+      await working(button, async () => {
+        try { await onSubmit(form, { close, showError }); }
+        catch (error) { showError(errMsg(error)); }
+      });
     });
   }
   onMount?.(form, { close, showError });
@@ -138,12 +144,12 @@ const field = (label, control, id) => html`<div class="field"><label for="${id}"
 const val = (form, name) => (form.elements[name]?.value ?? '').trim();
 
 // ---------- data ----------
-async function loadServices(force = false) {
-  if (!state.services || force) { const data = await api('/services'); memo.set('/services', data); state.services = data.services; }
+async function loadServices(force = false, quiet = false) {
+  if (!state.services || force) { const data = await api('/services', { quiet }); memo.set('/services', data); state.services = data.services; }
   return state.services;
 }
-async function loadClients(force = false) {
-  if (!state.clients || force) state.clients = (await api('/clients')).clients;
+async function loadClients(force = false, quiet = false) {
+  if (!state.clients || force) state.clients = (await api('/clients', { quiet })).clients;
   return state.clients;
 }
 // The last response for each URL. A screen you have already seen opens from this at once,
@@ -160,16 +166,19 @@ async function swr(id, path, { skeleton, paint, wait }) {
   paint(data);
   if (hit) window.scrollTo(0, y);
 }
+// Fetches a screen's data in the background, without the loading bar, so tapping it later is instant.
+const preload = path => { if (!memo.has(path)) api(path, { quiet: true }).then(d => memo.set(path, d)).catch(() => {}); };
+const preloadOrders = orders => setTimeout(() => orders.slice(0, 4).forEach(o => preload('/orders/' + o.id)), 500);
 // Right after sign-in: fetch what the next taps need, so "New order" and the tabs open without waiting.
 let warmed = false;
 function warm() {
   if (warmed) return;
   warmed = true;
-  loadServices().catch(() => {});
-  loadClients().catch(() => {});
+  loadServices(false, true).catch(() => {});
+  loadClients(false, true).catch(() => {});
   setTimeout(() => {
     const paths = ['/orders?' + new URLSearchParams({ limit: '30', offset: '0', sort: 'desc' }), '/summary?month=all'];
-    for (const p of paths) if (!memo.has(p)) api(p).then(d => memo.set(p, d)).catch(() => {});
+    for (const p of paths) preload(p);
   }, 600);
 }
 const brand = () => state.user.business_name || state.user.name || 'My orders';
@@ -341,6 +350,7 @@ async function viewToday(id, query = '') {
   });
   $('#period')?.addEventListener('change', e => go('#/today?m=' + e.target.value));
   paintUpcoming(s.upcoming, s.today, 'all');
+  preloadOrders(s.upcoming); preloadOrders(s.owed.orders);
   $('#upcoming-filter').addEventListener('change', e => paintUpcoming(s.upcoming, s.today, e.target.value));
   if ($('#collect-filter')) {
     paintCollect(s.owed, s.today, 'all');
@@ -400,6 +410,7 @@ async function viewOrders(id, query) {
   paintMiniCalendar(id, params, from && from === to ? from : '', patch => link({ ...patch, q: '' }));
   const list = $('#order-list');
   const paint = (items, more) => {
+    preloadOrders(items);
     $('#order-count').textContent = items.length ? `${items.length}${more ? '+' : ''} ${items.length === 1 && !more ? 'order' : 'orders'} found` : '';
     list.innerHTML = (items.length ? html`<div class="rows">${items.map(orderCard)}</div>` : emptyOrders(q || from || to ? 'No orders match.' : 'No orders here yet.')).s
       + (more ? '<button class="btn block" id="load-more">Load more</button>' : '');
@@ -420,12 +431,13 @@ async function viewOrders(id, query) {
   if (id !== renderId) return;
   list.addEventListener('click', async e => {
     if (e.target.id !== 'load-more') return;
-    e.target.disabled = true;
-    try {
-      const next = await api(build(all.length));
-      all = all.concat(next.orders);
-      paint(all, next.hasMore);
-    } catch (error) { toast(errMsg(error), true); e.target.disabled = false; }
+    await working(e.target, async () => {
+      try {
+        const next = await api(build(all.length));
+        all = all.concat(next.orders);
+        paint(all, next.hasMore);
+      } catch (error) { toast(errMsg(error), true); }
+    });
   });
   $('#order-view').addEventListener('change', e => go(link({ f: e.target.value })));
   $('#d-from').addEventListener('change', e => go(link({ from: e.target.value })));
@@ -519,18 +531,22 @@ async function viewOrder(id, orderId) {
     if (e.target.closest('[data-add-payment]')) return paymentForm(o);
     const del = e.target.closest('[data-del-payment]');
     if (del && confirm('Delete this payment?')) {
-      try { await api('/payments/' + del.dataset.delPayment, { method: 'DELETE' }); toast('Payment deleted'); route(); }
-      catch (error) { toast(errMsg(error), true); }
+      await working(del, async () => {
+        try { await api('/payments/' + del.dataset.delPayment, { method: 'DELETE' }); toast('Payment deleted'); route(); }
+        catch (error) { toast(errMsg(error), true); }
+      });
     }
     const st = e.target.closest('[data-status]');
     if (st) {
       const status = st.dataset.status;
       if (status === 'Cancelled' && !confirm('Cancel this order?')) return;
-      try {
-        await api('/orders/' + o.id, { method: 'PUT', body: { ...body(o), status } });
-        toast(status === 'Completed' ? 'Marked completed' : status === 'Cancelled' ? 'Order cancelled' : 'Order reopened');
-        route();
-      } catch (error) { toast(errMsg(error), true); }
+      await working(st, async () => {
+        try {
+          await api('/orders/' + o.id, { method: 'PUT', body: { ...body(o), status } });
+          toast(status === 'Completed' ? 'Marked completed' : status === 'Cancelled' ? 'Order cancelled' : 'Order reopened');
+          route();
+        } catch (error) { toast(errMsg(error), true); }
+      });
     }
   };
 }});
@@ -807,10 +823,12 @@ function viewProfile() {
   $('#profile-form').addEventListener('submit', async e => {
     e.preventDefault();
     const f = e.target;
-    try {
-      const { user } = await api('/me', { method: 'POST', body: { name: val(f, 'name'), business_name: val(f, 'business_name'), phone: val(f, 'phone'), upi_id: val(f, 'upi_id') } });
-      state.user = user; toast('Profile saved'); $('#p-error').classList.add('hidden');
-    } catch (error) { const el = $('#p-error'); el.textContent = errMsg(error); el.classList.remove('hidden'); }
+    await working($('button[type=submit]', f), async () => {
+      try {
+        const { user } = await api('/me', { method: 'POST', body: { name: val(f, 'name'), business_name: val(f, 'business_name'), phone: val(f, 'phone'), upi_id: val(f, 'upi_id') } });
+        state.user = user; toast('Profile saved'); $('#p-error').classList.add('hidden');
+      } catch (error) { const el = $('#p-error'); el.textContent = errMsg(error); el.classList.remove('hidden'); }
+    });
   });
   app.onclick = e => { if (e.target.closest('[data-change-password]')) passwordSheet(); };
 }
@@ -864,13 +882,17 @@ async function viewAdmin(id) {
     }
     const reset = e.target.closest('[data-reset]');
     if (reset && confirm('Reset this password? They will be signed out.')) {
-      try { const r = await api(`/admin/${reset.dataset.reset}/reset`, { method: 'POST', body: {} }); showCreds(reset.dataset.email, r.tempPassword, 'Password reset'); }
-      catch (error) { toast(errMsg(error), true); }
+      await working(reset, async () => {
+        try { const r = await api(`/admin/${reset.dataset.reset}/reset`, { method: 'POST', body: {} }); showCreds(reset.dataset.email, r.tempPassword, 'Password reset'); }
+        catch (error) { toast(errMsg(error), true); }
+      });
     }
     const act = e.target.closest('[data-active]');
     if (act && (act.dataset.to === 'true' || confirm('Disable this account? They will be signed out.'))) {
-      try { await api(`/admin/${act.dataset.active}/active`, { method: 'POST', body: { active: act.dataset.to === 'true' } }); route(); }
-      catch (error) { toast(errMsg(error), true); }
+      await working(act, async () => {
+        try { await api(`/admin/${act.dataset.active}/active`, { method: 'POST', body: { active: act.dataset.to === 'true' } }); route(); }
+        catch (error) { toast(errMsg(error), true); }
+      });
     }
   };
 }
@@ -893,12 +915,14 @@ function viewLogin(message = '') {
   $('#login-form').addEventListener('submit', async e => {
     e.preventDefault();
     const f = e.target, btn = $('button', f), err = $('#l-error');
-    btn.disabled = true; err.classList.add('hidden');
-    try {
-      const { user } = await api('/auth/login', { method: 'POST', body: { email: val(f, 'email'), password: f.elements.password.value } });
-      state.user = user;
-      user.must_change_password ? viewForcePassword() : route();
-    } catch (error) { err.textContent = errMsg(error); err.classList.remove('hidden'); btn.disabled = false; }
+    err.classList.add('hidden');
+    await working(btn, async () => {
+      try {
+        const { user } = await api('/auth/login', { method: 'POST', body: { email: val(f, 'email'), password: f.elements.password.value } });
+        state.user = user;
+        user.must_change_password ? viewForcePassword() : route();
+      } catch (error) { err.textContent = errMsg(error); err.classList.remove('hidden'); }
+    });
   });
 }
 
@@ -917,12 +941,14 @@ function viewForcePassword() {
   $('#pw-form').addEventListener('submit', async e => {
     e.preventDefault();
     const f = e.target, err = $('#pw-error');
-    try {
-      if (f.elements.next.value !== f.elements.repeat.value) throw new ApiError('The new passwords do not match.');
-      await api('/auth/password', { method: 'POST', body: { current: f.elements.current.value, next: f.elements.next.value } });
-      state.user = (await api('/me')).user;
-      go('#/today');
-    } catch (error) { err.textContent = errMsg(error); err.classList.remove('hidden'); }
+    await working($('button[type=submit]', f), async () => {
+      try {
+        if (f.elements.next.value !== f.elements.repeat.value) throw new ApiError('The new passwords do not match.');
+        await api('/auth/password', { method: 'POST', body: { current: f.elements.current.value, next: f.elements.next.value } });
+        state.user = (await api('/me')).user;
+        go('#/today');
+      } catch (error) { err.textContent = errMsg(error); err.classList.remove('hidden'); }
+    });
   });
 }
 
@@ -935,6 +961,7 @@ async function logout() {
 hooks.onUnauthorized = () => { if (state.user) { navigator.serviceWorker?.controller?.postMessage('clear-api-cache'); viewLogin('Your session ended. Please sign in again.'); } };
 hooks.onPasswordChange = () => viewForcePassword();
 hooks.onWrite = () => memo.clear();
+hooks.onSlow = () => toast('Still working… the server is waking up, one moment.');
 
 // ---------- router ----------
 async function route() {

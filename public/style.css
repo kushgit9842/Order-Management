@@ -369,3 +369,17 @@ input:focus, select:focus, textarea:focus { outline: 2px solid var(--accent); ou
 .row.collect .grow { min-width: 0; }
 .row.collect .grow .small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 @media (min-width: 900px) { .stats.four { grid-template-columns: repeat(4, 1fr); } }
+
+/* ---------- loading feedback and tap response ---------- */
+#progress { position: fixed; top: 0; left: 0; right: 0; height: 3px; z-index: 70; overflow: hidden; opacity: 0; transition: opacity .15s; pointer-events: none; }
+html.busy #progress { opacity: 1; }
+#progress::before { content: ""; position: absolute; top: 0; bottom: 0; left: 0; width: 40%; background: var(--accent); border-radius: 3px; animation: progress 1.1s ease-in-out infinite; }
+@keyframes progress { from { transform: translateX(-100%); } to { transform: translateX(260%); } }
+.btn.loading { position: relative; color: transparent !important; pointer-events: none; opacity: 1; }
+.btn.loading svg { opacity: 0; }
+.btn.loading::after { content: ""; position: absolute; left: calc(50% - 9px); top: calc(50% - 9px); width: 18px; height: 18px; border-radius: 50%; border: 2.5px solid var(--line-d); border-top-color: var(--accent); animation: spin .7s linear infinite; }
+.btn.primary.loading::after { border-color: rgba(255, 255, 255, .35); border-top-color: #fff; }
+.link-btn.loading { opacity: .5; }
+a, button, select, input, label, [data-go] { touch-action: manipulation; }
+.btn:active, .icon-btn:active { transform: scale(.97); }
+.btn, .icon-btn, .order, .row.collect { transition: transform .08s, background-color .12s; }

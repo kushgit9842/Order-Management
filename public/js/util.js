@@ -39,22 +39,51 @@ export const phoneDigits = phone => {
 export class ApiError extends Error {
   constructor(message, status, data) { super(message); this.status = status; this.data = data; }
 }
-export const hooks = { onUnauthorized: () => {}, onPasswordChange: () => {}, onWrite: () => {} };
+export const hooks = { onUnauthorized: () => {}, onPasswordChange: () => {}, onWrite: () => {}, onSlow: () => {} };
 
-export async function api(path, { method = 'GET', body } = {}) {
-  let response;
+// A thin bar at the top shows while anything is loading. It waits 150 ms first, so quick taps never flicker.
+let inFlight = 0, barTimer;
+function busy(delta) {
+  inFlight += delta;
+  clearTimeout(barTimer);
+  if (inFlight > 0) barTimer = setTimeout(() => document.documentElement.classList.add('busy'), 150);
+  else document.documentElement.classList.remove('busy');
+}
+const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
+
+// `quiet` is for background preloading: no bar and no "still working" message.
+export async function api(path, { method = 'GET', body, quiet = false } = {}) {
+  if (!quiet) busy(1);
+  const slow = quiet ? 0 : setTimeout(() => hooks.onSlow(), 4500);
   try {
-    response = await fetch('/api' + path, {
-      method, credentials: 'same-origin',
-      headers: body === undefined ? {} : { 'content-type': 'application/json' },
-      body: body === undefined ? undefined : JSON.stringify(body),
-    });
-  } catch {
-    throw new ApiError(navigator.onLine ? 'Could not reach the server. Try again.' : 'You are offline. Reconnect to save changes.', 0, {});
+    for (let attempt = 0; ; attempt++) {
+      const control = new AbortController();
+      const timeout = setTimeout(() => control.abort(), 25_000);
+      let response, data;
+      try {
+        response = await fetch('/api' + path, {
+          method, credentials: 'same-origin', signal: control.signal,
+          headers: body === undefined ? {} : { 'content-type': 'application/json' },
+          body: body === undefined ? undefined : JSON.stringify(body),
+        });
+        data = await response.json().catch(() => ({}));
+      } catch {
+        // A lost request may or may not have reached the server, so only reads are tried again.
+        if (method === 'GET' && attempt < 2 && navigator.onLine) { await pause(500 * (attempt + 1)); continue; }
+        throw new ApiError(!navigator.onLine ? 'You are offline. Reconnect to save changes.'
+          : control.signal.aborted ? 'The server is taking too long. Please try again.' : 'Could not reach the server. Try again.', 0, {});
+      } finally { clearTimeout(timeout); }
+      // 503 means the server or its database was still waking up and the request never ran, so it is safe to repeat.
+      // 502, 504 and 500 are repeated for reads only.
+      const notReady = response.status === 503 || (method === 'GET' && [500, 502, 504].includes(response.status));
+      if (notReady && attempt < 2) { await pause(600 * (attempt + 1)); continue; }
+      if (response.ok) { if (method !== 'GET') hooks.onWrite(); return data; }
+      if (response.status === 401 && !path.startsWith('/auth/login')) hooks.onUnauthorized();
+      if (response.status === 403 && data.code === 'PASSWORD_CHANGE_REQUIRED') hooks.onPasswordChange();
+      throw new ApiError(data.error ?? 'Something went wrong.', response.status, data);
+    }
+  } finally {
+    clearTimeout(slow);
+    if (!quiet) busy(-1);
   }
-  const data = await response.json().catch(() => ({}));
-  if (response.ok) { if (method !== 'GET') hooks.onWrite(); return data; }
-  if (response.status === 401 && !path.startsWith('/auth/login')) hooks.onUnauthorized();
-  if (response.status === 403 && data.code === 'PASSWORD_CHANGE_REQUIRED') hooks.onPasswordChange();
-  throw new ApiError(data.error ?? 'Something went wrong.', response.status, data);
 }
