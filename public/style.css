@@ -253,3 +253,9 @@ input:focus, select:focus, textarea:focus { outline: 2px solid var(--accent); ou
 .trend-row b { min-width: 64px; text-align: right; font-weight: 600; }
 .bar.thin { height: 8px; }
 .stack.tight { gap: 6px; }
+
+/* setup checklist */
+.tick { flex: none; width: 22px; height: 22px; border-radius: 50%; border: 2px solid var(--line-d); display: inline-grid; place-items: center; font-size: .8rem; color: #fff; }
+.tick.on { background: var(--ok); border-color: var(--ok); }
+.item.done { opacity: .6; }
+.item.done b { text-decoration: line-through; }

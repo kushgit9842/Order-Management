@@ -240,3 +240,10 @@ test('summary returns a six-month earnings trend and the goal', async () => {
   assert.equal(res.trend[5].month, res.today.slice(0, 7));
   assert.ok(res.trend.every(t => t.received === 0));
 });
+
+test('summary reports how many orders a new account has, for the setup checklist', async () => {
+  const mua = await readyUser('setup@test.dev');
+  assert.equal((await mua.call('GET', '/api/summary')).data.orderCount, 0);
+  await mua.call('POST', '/api/orders', order({ date: '2030-08-01' }));
+  assert.equal((await mua.call('GET', '/api/summary')).data.orderCount, 1);
+});

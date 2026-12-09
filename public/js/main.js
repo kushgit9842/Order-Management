@@ -203,6 +203,32 @@ function collectRow(c) {
     ${c.phone ? html`<a class="icon-btn wa" target="_blank" rel="noopener" aria-label="Remind ${c.name} on WhatsApp" href="${waLink(c.phone, balanceMessage(c, state.user))}">${icon.chat}</a>` : ''}</div>`;
 }
 
+function setupCard(s, services) {
+  let hidden = false;
+  try { hidden = localStorage.getItem('setup-hidden') === '1'; } catch { /* private mode */ }
+  const installed = matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+  const steps = [
+    { done: services.length > 0, label: 'Add your services and prices', hint: 'So a new order takes seconds', href: '#/catalog' },
+    { done: Boolean(state.user.upi_id), label: 'Add your UPI ID', hint: 'It goes into your payment reminders', href: '#/profile' },
+    { done: s.orderCount > 0, label: 'Save your first order', hint: 'See it appear on this screen', order: true },
+    { done: installed, label: 'Put the app on your home screen', hint: installPrompt ? 'One tap to install' : 'Browser menu → Add to Home Screen', install: Boolean(installPrompt) },
+  ];
+  const left = steps.filter(x => !x.done).length;
+  if (!left || (hidden && s.orderCount > 0)) return '';
+  return html`<section class="card stack setup"><div class="row between"><b class="serif">Get set up · ${steps.length - left} of ${steps.length}</b>
+      ${s.orderCount > 0 ? html`<button class="link-btn small" data-hide-setup>Hide</button>` : ''}</div>
+    <div class="bar"><i data-w="${Math.round((steps.length - left) / steps.length * 100)}"></i></div>
+    <div class="list">${steps.map(x => {
+      const mark = x.done ? html`<span class="tick on" aria-label="Done">✓</span>` : html`<span class="tick" aria-hidden="true"></span>`;
+      const inner = html`${mark}<div class="grow"><b>${x.label}</b><div class="muted small">${x.hint}</div></div>`;
+      if (x.done) return html`<div class="item done">${inner}</div>`;
+      if (x.order) return html`<button class="item" data-new-order="">${inner}${chevEnd}</button>`;
+      if (x.install) return html`<button class="item" data-install>${inner}${chevEnd}</button>`;
+      if (x.href) return html`<a class="item" href="${x.href}">${inner}${chevEnd}</a>`;
+      return html`<div class="item">${inner}</div>`;
+    })}</div></section>`;
+}
+
 function moneyCard(s, monthName) {
   const thisM = s.trend[s.trend.length - 1], lastM = s.trend[s.trend.length - 2];
   const delta = lastM.received > 0 ? Math.round((thisM.received - lastM.received) / lastM.received * 100) : null;
@@ -344,7 +370,7 @@ async function viewToday(id) {
         <a href="#/collect">${icon.chart}To collect</a>
       </div>
       ${nextUp(s)}
-      ${!services.length ? html`<div class="notice">Add your services and prices once, and new orders take seconds. <a href="#/catalog"><b>Set up services</b></a></div>` : ''}
+      ${setupCard(s, services)}
       <section class="stack"><div class="section-title"><h2>Today</h2></div>
         ${n ? html`<div class="rows">${s.todayOrders.map(o => orderCard(o))}</div>` : html`<div class="empty"><b>Nothing booked today</b><span>Enjoy the day, or add a booking.</span><button class="btn primary" data-new-order="">${icon.plus} Add an order</button></div>`}</section>
       ${more ? html`<section class="stack"><div class="section-title"><h2>Coming up</h2><a href="#/orders">All orders</a></div>${groupedOrders(s.upcoming)}</section>` : ''}
@@ -353,6 +379,8 @@ async function viewToday(id) {
       ${moneyCard(s, monthName)}`,
   });
   app.onclick = async e => {
+    if (e.target.closest('[data-install]') && installPrompt) { installPrompt.prompt(); installPrompt = null; return; }
+    if (e.target.closest('[data-hide-setup]')) { try { localStorage.setItem('setup-hidden', '1'); } catch { /* private mode */ } return route(); }
     const done = e.target.closest('[data-done]');
     if (!done) return;
     done.disabled = true;

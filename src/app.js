@@ -344,15 +344,16 @@ export function createApp(db) {
       const d = new Date(Date.UTC(yy, mm - 1 - (5 - i), 1));
       return d.toISOString().slice(0, 7);
     });
-    const [paid, booked] = await Promise.all([
+    const [paid, booked, count] = await Promise.all([
       db.query(`SELECT left(date,7) AS m, SUM(amount)::int AS v FROM payments WHERE owner_id=$1 AND left(date,7) >= $2 GROUP BY 1`, [user.id, months[0]]),
       db.query(`SELECT left(date,7) AS m, SUM(total)::int AS v FROM orders WHERE owner_id=$1 AND status <> 'Cancelled' AND left(date,7) >= $2 GROUP BY 1`, [user.id, months[0]]),
+      db.query('SELECT count(*)::int AS n FROM orders WHERE owner_id=$1', [user.id]),
     ]);
     const pick = rows => Object.fromEntries(rows.map(r => [r.m, r.v]));
     const paidBy = pick(paid.rows), bookedBy = pick(booked.rows);
     const trend = months.map(m => ({ month: m, received: paidBy[m] ?? 0, booked: bookedBy[m] ?? 0 }));
     return {
-      trend, goal: user.monthly_goal,
+      trend, goal: user.monthly_goal, orderCount: count.rows[0].n,
       today, month, todayOrders: todayRows.rows, upcoming: upcoming.rows, dues: dues.rows,
       stats: { ...stats.rows[0], received: received.rows[0].received }, top: top.rows, owed, tomorrow: tomorrowRows.rows,
     };
