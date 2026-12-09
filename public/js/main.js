@@ -1,4 +1,4 @@
-import { balanceMessage, confirmationMessage, reminderMessage } from './messages.js';
+import { balanceMessage, confirmationMessage } from './messages.js';
 import {
   $, $$, ApiError, addDays, api, dayLabel, durationLabel, endTime, esc, fmtDate, fmtTime, hooks, html, inr,
   fromMin, nowIST, phoneDigits, raw, toMin, toPaise, toRupees, todayIST,
@@ -190,7 +190,7 @@ function nextUp(s) {
   const now = toMin(nowIST());
   const live = s.todayOrders.filter(o => o.status === 'Confirmed');
   const current = live.find(o => toMin(o.time) <= now && now < toMin(o.time) + o.duration_min);
-  const o = current ?? live.find(x => toMin(x.time) > now) ?? s.upcoming[0];
+  const o = current ?? live.find(x => toMin(x.time) > now) ?? s.upcoming.find(x => x.date > s.today);
   if (!o) return '';
   const today = o.date === s.today;
   const wait = toMin(o.time) - now;
@@ -273,12 +273,11 @@ function moneyCard(s, monthName) {
     </div></section>`;
 }
 
-function tomorrowCard(list) {
-  if (!list.length) return '';
-  return html`<section class="stack"><div class="section-title"><h2>Tomorrow</h2><span class="muted small">${list.length} ${list.length === 1 ? 'client' : 'clients'}</span></div>
-    <div class="list">${list.map(o => html`<div class="row"><a class="grow plain" href="#/orders/${o.id}"><b>${o.client_name}</b>
-      <div class="muted small">${fmtTime(o.time)}${o.venue ? ' · ' + o.venue : ''}</div></a>
-      ${o.client_phone ? html`<a class="btn small" target="_blank" rel="noopener" href="${waLink(o.client_phone, reminderMessage(o, state.user))}">${icon.chat} Remind</a>` : html`<span class="muted small">No phone</span>`}</div>`)}</div></section>`;
+// Confirmed orders from today on (anything not completed or cancelled).
+function upcomingCard(list) {
+  return html`<section class="stack"><div class="section-title"><h2>Upcoming orders</h2><a href="#/orders">All orders</a></div>
+    ${list.length ? html`<div class="rows">${list.map(orderCard)}</div>`
+      : html`<div class="empty"><b>No upcoming orders</b><button class="btn primary" data-new-order="">${icon.plus} Add an order</button></div>`}</section>`;
 }
 
 function collectCard(owed) {
@@ -365,7 +364,7 @@ async function markDone(orderId) {
 }
 
 // ---------- screens ----------
-const periodSelect = s => html`<select class="period" id="period" aria-label="Period">${[...s.trend].reverse().map(t =>
+const periodSelect = s => html`<select class="period" id="period" aria-label="Period"><option value="all" ${s.month === 'all' ? raw('selected') : ''}>All time</option>${[...s.trend].reverse().map(t =>
   html`<option value="${t.month}" ${t.month === s.month ? raw('selected') : ''}>${t.month === s.today.slice(0, 7) ? 'This month' : fmtDate(t.month + '-01', { month: 'long', year: 'numeric' })}</option>`)}</select>`;
 
 const summaryCards = s => html`<div class="stats">${[
@@ -378,18 +377,16 @@ const summaryCards = s => html`<div class="stats">${[
 async function viewToday(id, query = '') {
   shell({ title: 'Overview', nav: 'today', fab: true, body: skeleton(4) });
   const asked = new URLSearchParams(query).get('m') ?? '';
-  const s = await api('/summary' + (/^20\d{2}-(0[1-9]|1[0-2])$/.test(asked) ? '?month=' + asked : ''));
+  const s = await api('/summary' + (asked === 'all' || /^20\d{2}-(0[1-9]|1[0-2])$/.test(asked) ? '?month=' + asked : ''));
   if (id !== renderId) return;
   const services = await loadServices().catch(() => []);
   if (id !== renderId) return;
   const monthName = fmtDate(s.today, { month: 'long' });
   const first = (state.user.name || '').trim().split(/\s+/)[0];
-  const n = s.todayOrders.length, more = s.upcoming.length;
+  const n = s.todayOrders.length, more = s.upcoming.filter(o => o.date > s.today).length;
   const line = n
-    ? html`<b>${n} ${n === 1 ? 'order' : 'orders'}</b> today${more ? `, ${more} more this week` : ''}.`
-    : more ? html`Nothing today. ${more} coming up this week.` : html`A clear week ahead.`;
-  const shown = new Set([...s.todayOrders, ...s.upcoming].map(o => o.id));
-  const dues = s.dues.filter(o => !shown.has(o.id));
+    ? html`<b>${n} ${n === 1 ? 'order' : 'orders'}</b> today${more ? `, ${more} more coming up` : ''}.`
+    : more ? html`Nothing today. ${more} coming up.` : html`Your calendar is clear.`;
   shell({
     title: 'Overview', nav: 'today', fab: true,
     body: html`
@@ -403,14 +400,10 @@ async function viewToday(id, query = '') {
       ${nextUp(s)}
       ${setupCard(s, services)}
       <section class="stack"><div class="head-row"><h2>Order summary</h2>${periodSelect(s)}</div>${summaryCards(s)}</section>
-      <div class="cols"><div class="col">
-      <section class="stack"><div class="section-title"><h2>Today</h2></div>
-        ${n ? html`<div class="rows">${s.todayOrders.map(o => orderCard(o))}</div>` : html`<div class="empty"><b>Nothing booked today</b><span>Enjoy the day, or add a booking.</span><button class="btn primary" data-new-order="">${icon.plus} Add an order</button></div>`}</section>
-      ${more ? html`<section class="stack"><div class="section-title"><h2>Coming up</h2><a href="#/orders">All orders</a></div>${groupedOrders(s.upcoming)}</section>` : ''}
-      </div><div class="col">
-      ${tomorrowCard(s.tomorrow)}
-      ${collectCard(s.owed)}
-      </div></div>
+      <div class="cols">
+      <div class="col">${collectCard(s.owed)}</div>
+      <div class="col">${upcomingCard(s.upcoming)}</div>
+      </div>
       ${moneyCard(s, monthName)}`,
   });
   $('#period')?.addEventListener('change', e => go('#/today?m=' + e.target.value));

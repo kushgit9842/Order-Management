@@ -321,22 +321,20 @@ export function createApp(db) {
   async function summary(user, params) {
     const today = istToday();
     const month = params.get('month') ?? today.slice(0, 7);
-    if (!/^20\d{2}-(0[1-9]|1[0-2])$/.test(month)) throw new HttpError('Choose a valid month.');
-    const weekEnd = new Date(Date.now() + 7 * 86_400_000);
-    const upto = istToday(weekEnd);
+    if (month !== 'all' && !/^20\d{2}-(0[1-9]|1[0-2])$/.test(month)) throw new HttpError('Choose a valid month.');
     const [todayRows, upcoming, dues, stats, received, top, owed, tomorrowRows] = await Promise.all([
       db.query(`${orderSelect} WHERE o.owner_id=$1 AND o.date=$2 AND o.status <> 'Cancelled' ORDER BY o.time`, [user.id, today]),
-      db.query(`${orderSelect} WHERE o.owner_id=$1 AND o.date > $2 AND o.date <= $3 AND o.status = 'Confirmed' ORDER BY o.date,o.time LIMIT 20`, [user.id, today, upto]),
+      db.query(`${orderSelect} WHERE o.owner_id=$1 AND o.date >= $2 AND o.status = 'Confirmed' ORDER BY o.date,o.time LIMIT 20`, [user.id, today]),
       db.query(`SELECT * FROM (${orderSelect} WHERE o.owner_id=$1 AND o.status <> 'Cancelled') x WHERE x.total > x.paid ORDER BY x.date LIMIT 20`, [user.id]),
       db.query(`SELECT count(*)::int AS orders, COALESCE(SUM(o.total),0)::int AS revenue,
                   count(*) FILTER (WHERE o.status = 'Confirmed')::int AS upcoming,
                   count(*) FILTER (WHERE o.status = 'Completed')::int AS completed,
                   COALESCE(SUM(o.total - (SELECT COALESCE(SUM(p.amount),0) FROM payments p WHERE p.order_id=o.id)),0)::int AS due
-                FROM orders o WHERE o.owner_id=$1 AND o.status <> 'Cancelled' AND left(o.date,7)=$2`, [user.id, month]),
-      db.query(`SELECT COALESCE(SUM(amount),0)::int AS received FROM payments WHERE owner_id=$1 AND left(date,7)=$2`, [user.id, month]),
+                FROM orders o WHERE o.owner_id=$1 AND o.status <> 'Cancelled' AND ($2 = 'all' OR left(o.date,7)=$2)`, [user.id, month]),
+      db.query(`SELECT COALESCE(SUM(amount),0)::int AS received FROM payments WHERE owner_id=$1 AND ($2 = 'all' OR left(date,7)=$2)`, [user.id, month]),
       db.query(`SELECT i.name, SUM(i.qty)::int AS count, SUM(i.qty*i.price)::int AS revenue
                 FROM order_items i JOIN orders o ON o.id=i.order_id
-                WHERE o.owner_id=$1 AND o.status <> 'Cancelled' AND left(o.date,7)=$2
+                WHERE o.owner_id=$1 AND o.status <> 'Cancelled' AND ($2 = 'all' OR left(o.date,7)=$2)
                 GROUP BY i.name ORDER BY revenue DESC LIMIT 8`, [user.id, month]),
       collect(user),
       db.query(`${orderSelect} WHERE o.owner_id=$1 AND o.date=$2 AND o.status = 'Confirmed' ORDER BY o.time`, [user.id, istToday(new Date(Date.now() + 86_400_000))]),

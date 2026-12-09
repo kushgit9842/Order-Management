@@ -247,3 +247,16 @@ test('summary reports how many orders a new account has, for the setup checklist
   await mua.call('POST', '/api/orders', order({ date: '2030-08-01' }));
   assert.equal((await mua.call('GET', '/api/summary')).data.orderCount, 1);
 });
+
+test('summary supports all time and lists every confirmed order from today on', async () => {
+  const mua = await readyUser('alltime@test.dev');
+  await mua.call('POST', '/api/orders', order({ date: '2030-09-01', client_name: 'Far Future' }));
+  await mua.call('POST', '/api/orders', order({ date: '2020-01-05', client_name: 'Long Ago', status: 'Completed' }));
+  const month = (await mua.call('GET', '/api/summary')).data;
+  const all = (await mua.call('GET', '/api/summary?month=all')).data;
+  assert.equal(all.month, 'all');
+  assert.equal(all.stats.orders, 2);
+  assert.equal(month.stats.orders, 0);
+  assert.deepEqual(all.upcoming.map(o => o.client_name), ['Far Future']);
+  assert.equal((await mua.call('GET', '/api/summary?month=bogus')).status, 400);
+});
