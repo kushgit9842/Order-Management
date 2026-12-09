@@ -76,6 +76,7 @@ function shell({ title, back, nav, fab, action, body }) {
       ${state.user ? sideBar() : ''}
       ${!navigator.onLine ? html`<div class="offline-bar">Offline — showing saved data</div>` : ''}
       <header class="topbar">
+        ${back ? '' : html`<span class="top-logo">${icon.calendar}</span>`}
         ${back ? html`<button class="icon-btn back" data-back="${back}" aria-label="Back">${icon.back}</button>` : ''}
         <h1>${title}</h1>
         <span class="top-action">${action ?? ''}</span>
@@ -155,10 +156,10 @@ const payBadge = o => o.status === 'Cancelled' ? html`<span class="st cancelled"
   : o.total - o.paid > 0 ? html`<span class="st due">${inr(o.total - o.paid)} due</span>`
     : html`<span class="st paid">Paid</span>`;
 
-const orderCard = (o, { showDate = false } = {}) => html`
+const orderCard = o => html`
   <div class="order ${o.status === 'Cancelled' ? 'cancelled' : ''}" data-go="#/orders/${o.id}" role="link" tabindex="0">
-    <div class="t"><b>${fmtTime(o.time)}</b><span>${showDate ? fmtDate(o.date, { day: 'numeric', month: 'short' }) : durationLabel(o.duration_min)}</span></div>
-    <div class="grow"><div class="who">${o.client_name}</div><div class="meta">${o.venue || o.client_phone || 'No venue added'}</div></div>
+    <div class="dbadge"><b>${Number(o.date.slice(8))}</b><span>${fmtDate(o.date, { month: 'short' }).toUpperCase()}</span></div>
+    <div class="grow"><div class="who">${o.client_name}</div><div class="meta">${fmtTime(o.time)} · ${o.items_summary || o.venue || 'No services'}</div></div>
     <div class="amt"><b>${inr(o.total)}</b>${payBadge(o)}</div>
   </div>`;
 
@@ -375,7 +376,7 @@ const summaryCards = s => html`<div class="stats">${[
 ].map(([ic, tone, label, value]) => html`<div class="stat"><span class="ic ${tone}">${ic}</span><span>${label}</span><b>${value}</b></div>`)}</div>`;
 
 async function viewToday(id, query = '') {
-  shell({ title: brand(), nav: 'today', fab: true, body: skeleton(4) });
+  shell({ title: 'Overview', nav: 'today', fab: true, body: skeleton(4) });
   const asked = new URLSearchParams(query).get('m') ?? '';
   const s = await api('/summary' + (/^20\d{2}-(0[1-9]|1[0-2])$/.test(asked) ? '?month=' + asked : ''));
   if (id !== renderId) return;
@@ -390,7 +391,7 @@ async function viewToday(id, query = '') {
   const shown = new Set([...s.todayOrders, ...s.upcoming].map(o => o.id));
   const dues = s.dues.filter(o => !shown.has(o.id));
   shell({
-    title: brand(), nav: 'today', fab: true,
+    title: 'Overview', nav: 'today', fab: true,
     body: html`
       <section class="greet"><div class="date">${fmtDate(s.today, { weekday: 'long', day: 'numeric', month: 'long' })}</div>
         <h2>${greeting()}${first ? ', ' + first : ''}</h2><p>${line}</p></section>
@@ -424,40 +425,58 @@ async function viewToday(id, query = '') {
   };
 }
 
-const FILTERS = [['upcoming', 'Upcoming'], ['past', 'Past'], ['due', 'Unpaid'], ['all', 'All']];
+const VIEWS = [['upcoming', 'Upcoming'], ['all', 'All orders'], ['past', 'Past'], ['due', 'Unpaid'], ['Confirmed', 'Confirmed'], ['Completed', 'Completed'], ['Cancelled', 'Cancelled']];
+const YMD = /^20\d{2}-\d{2}-\d{2}$/;
 async function viewOrders(id, query) {
   const params = new URLSearchParams(query);
-  const filter = params.get('due') === '1' ? 'due' : params.get('f') ?? 'upcoming';
+  const view = params.get('due') === '1' ? 'due' : VIEWS.some(([k]) => k === params.get('f')) ? params.get('f') : 'upcoming';
   const q = params.get('q') ?? '';
-  const day = /^20d{2}-d{2}-d{2}$/.test(params.get('d') ?? '') ? params.get('d') : '';
+  const from = YMD.test(params.get('from') ?? '') ? params.get('from') : '';
+  const to = YMD.test(params.get('to') ?? '') ? params.get('to') : '';
   const today = todayIST();
   const build = offset => {
     const sp = new URLSearchParams({ limit: '30', offset: String(offset) });
     if (q) sp.set('q', q);
-    if (filter === 'upcoming') { sp.set('from', today); sp.set('status', 'Confirmed'); }
-    if (filter === 'past') { sp.set('to', addDays(today, -1)); sp.set('sort', 'desc'); }
-    if (filter === 'due') sp.set('due', '1');
-    if (filter === 'all') sp.set('sort', 'desc');
-    if (day) { sp.delete('to'); sp.delete('status'); sp.delete('sort'); sp.delete('due'); sp.set('from', day); sp.set('to', day); }
+    if (['Confirmed', 'Completed', 'Cancelled'].includes(view)) sp.set('status', view);
+    if (view === 'due') sp.set('due', '1');
+    if (from || to) {
+      if (from) sp.set('from', from);
+      if (to) sp.set('to', to);
+    } else if (view === 'upcoming') { sp.set('from', today); sp.set('status', 'Confirmed'); }
+    else if (view === 'past') { sp.set('to', addDays(today, -1)); sp.set('sort', 'desc'); }
+    else sp.set('sort', 'desc');
     return '/orders?' + sp;
   };
-  const head = html`
-    <div class="chips" role="group" aria-label="Filter orders">${FILTERS.map(([key, label]) =>
-      html`<button class="chip" data-filter="${key}" aria-pressed="${!day && filter === key}">${label}</button>`)}${day ? html`<button class="chip" data-filter="${filter}" aria-pressed="true">${fmtDate(day, { day: 'numeric', month: 'short' })} ✕</button>` : ''}</div>
-    <input type="search" id="order-search" placeholder="Search name, phone or venue" value="${q}" aria-label="Search orders" enterkeyhint="search">`;
-  const wide = matchMedia('(min-width: 900px)').matches;
+  const link = patch => {
+    const sp = new URLSearchParams(params);
+    sp.delete('due');
+    sp.set('f', view);
+    for (const [k, v] of Object.entries(patch)) v ? sp.set(k, v) : sp.delete(k);
+    return '#/orders?' + sp;
+  };
   shell({ title: 'Orders', nav: 'orders', fab: true, body: html`
     <div class="page-head"><div><h2>Orders</h2><p>Find orders by customer, date, or status.</p></div></div>
-    <div class="split"><section class="panel"><h2 class="panel-title">Order list</h2>${head}<div id="order-list">${skeleton(4)}</div></section>
-      ${wide ? html`<aside class="split-aside panel" id="order-cal"></aside>` : ''}</div>` });
+    <section class="panel"><h2 class="panel-title">Order list</h2>
+      <div class="filter-row">
+        <input type="search" id="order-search" placeholder="Search name, phone or venue" value="${q}" aria-label="Search orders" enterkeyhint="search">
+        <select id="order-view" aria-label="Show">${VIEWS.map(([k, label]) => html`<option value="${k}" ${k === view ? raw('selected') : ''}>${label}</option>`)}</select>
+      </div>
+      <div class="range">
+        <label for="d-from"><span>From</span><input id="d-from" type="date" value="${from}"></label>
+        <label for="d-to"><span>To</span><input id="d-to" type="date" value="${to}"></label>
+      </div>
+      <div class="muted small" id="order-count">Loading…</div>
+      <div id="order-list">${skeleton(3)}</div></section>
+    <section class="panel" id="order-cal"></section>` });
   const keepFocus = () => { const el = refocus && $('#' + refocus); if (el) { el.focus(); el.setSelectionRange(el.value.length, el.value.length); } refocus = null; };
   keepFocus();
+  paintMiniCalendar(id, params, from && from === to ? from : '', link);
   const { orders, hasMore } = await api(build(0));
   if (id !== renderId) return;
   const list = $('#order-list');
-  if (wide) paintMiniCalendar(id, params, day);
   const paint = (items, more) => {
-    list.innerHTML = (items.length ? html`<div class="stack">${groupedOrders(items)}</div>` : emptyOrders(q ? 'No orders match your search.' : 'No orders here yet.')).s
+    $('#order-count').textContent = items.length ? `${items.length}${more ? '+' : ''} ${items.length === 1 && !more ? 'order' : 'orders'} found` : '';
+    list.innerHTML = (items.length ? html`<div class="rows">${items.map(orderCard)}</div>` : emptyOrders(q || from || to ? 'No orders match.' : 'No orders here yet.')).s
       + (more ? '<button class="btn block" id="load-more">Load more</button>' : '');
   };
   let all = orders;
@@ -471,24 +490,24 @@ async function viewOrders(id, query) {
       paint(all, next.hasMore);
     } catch (error) { toast(errMsg(error), true); e.target.disabled = false; }
   });
+  $('#order-view').addEventListener('change', e => go(link({ f: e.target.value })));
+  $('#d-from').addEventListener('change', e => go(link({ from: e.target.value })));
+  $('#d-to').addEventListener('change', e => go(link({ to: e.target.value })));
   let timer;
   $('#order-search').addEventListener('input', e => {
     clearTimeout(timer);
     timer = setTimeout(() => {
-      const sp = new URLSearchParams(query);
-      sp.delete('due'); sp.set('f', filter);
-      e.target.value.trim() ? sp.set('q', e.target.value.trim()) : sp.delete('q');
-      history.replaceState(null, '', '#/orders?' + sp);
+      history.replaceState(null, '', link({ q: e.target.value.trim() }));
       refocus = 'order-search';
       route();
     }, 350);
   });
 }
 
-async function paintMiniCalendar(id, params, selected) {
+async function paintMiniCalendar(id, params, selected, link) {
   const today = todayIST();
-  const wanted = params.get('m') ?? selected.slice(0, 7);
-  const month = /^20d{2}-(0[1-9]|1[0-2])$/.test(wanted) ? wanted : today.slice(0, 7);
+  const wanted = params.get('m') ?? (selected || today).slice(0, 7);
+  const month = /^20\d{2}-(0[1-9]|1[0-2])$/.test(wanted) ? wanted : today.slice(0, 7);
   const first = new Date(month + '-01T00:00:00Z');
   const daysIn = new Date(Date.UTC(first.getUTCFullYear(), first.getUTCMonth() + 1, 0)).getUTCDate();
   const { orders } = await api(`/orders?from=${month}-01&to=${month}-${String(daysIn).padStart(2, '0')}&limit=200`);
@@ -497,18 +516,17 @@ async function paintMiniCalendar(id, params, selected) {
   const counts = {};
   orders.filter(o => o.status !== 'Cancelled').forEach(o => { counts[o.date] = (counts[o.date] ?? 0) + 1; });
   const shift = n => { const d = new Date(first); d.setUTCMonth(d.getUTCMonth() + n); return d.toISOString().slice(0, 7); };
-  const keep = k => { const sp = new URLSearchParams(params); sp.set('m', k); return '#/orders?' + sp; };
-  const pick = d => { const sp = new URLSearchParams(params); sp.set('d', d); sp.set('m', month); return '#/orders?' + sp; };
   el.innerHTML = html`
-    <div class="cal-head"><button class="icon-btn" data-go="${keep(shift(-1))}" aria-label="Previous month">${icon.back}</button>
+    <div class="cal-head"><button class="icon-btn" data-go="${link({ m: shift(-1) })}" aria-label="Previous month">${icon.back}</button>
       <h2>${fmtDate(month + '-01', { month: 'long', year: 'numeric' })}</h2>
-      <button class="icon-btn" data-go="${keep(shift(1))}" aria-label="Next month">${icon.chev}</button></div>
+      <button class="icon-btn" data-go="${link({ m: shift(1) })}" aria-label="Next month">${icon.chev}</button></div>
     <div class="cal" role="grid">
-      ${['S', 'M', 'T', 'W', 'T', 'F', 'S'].map(d => html`<div class="dow">${d}</div>`)}
-      ${Array.from({ length: first.getUTCDay() }, () => html`<div class="pad"></div>`)}
+      ${['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map(d => html`<div class="dow">${d}</div>`)}
+      ${Array.from({ length: (first.getUTCDay() + 6) % 7 }, () => html`<div class="pad"></div>`)}
       ${Array.from({ length: daysIn }, (_, i) => {
         const d = `${month}-${String(i + 1).padStart(2, '0')}`;
-        return html`<button class="day ${d === today ? 'today' : ''}" data-go="${pick(d)}" aria-pressed="${d === selected}" aria-label="${fmtDate(d)}">${i + 1}<span class="dots">${raw('<i></i>'.repeat(Math.min(counts[d] ?? 0, 3)))}</span></button>`;
+        const on = d === selected;
+        return html`<button class="day ${d === today ? 'today' : ''}" data-go="${link(on ? { from: '', to: '', m: month } : { from: d, to: d, m: month })}" aria-pressed="${on}" aria-label="${fmtDate(d)}">${i + 1}<span class="dots">${raw('<i></i>'.repeat(Math.min(counts[d] ?? 0, 3)))}</span></button>`;
       })}
     </div>`.s;
 }
@@ -877,7 +895,7 @@ async function viewCatalog(id) {
   if (id !== renderId) return;
   const cats = [...new Set(services.map(s => s.category))];
   shell({
-    title: 'Services', back: '#/more',
+    title: 'Catalog', back: '#/more',
     action: html`<button class="btn small primary" data-service="">${icon.plus} Add</button>`,
     body: html`<div class="page-head"><div><h2>Catalog</h2><p>Manage the items and prices available for orders.</p></div>
       <button class="btn primary" data-service="">${icon.plus} Add item</button></div>${services.length ? html`${cats.map(c => html`<h3 class="cat-title">${c}</h3><div class="svc-grid">${services.filter(s => s.category === c).map(s => html`
@@ -1140,8 +1158,6 @@ document.addEventListener('click', e => {
   if (nu) { const d = nu.dataset.newOrder; return orderForm({ prefill: d ? { date: d } : {} }); }
   const target = e.target.closest('[data-go]');
   if (target && !e.target.closest('a, button:not([data-go])')) go(target.dataset.go);
-  const flt = e.target.closest('[data-filter]');
-  if (flt) go('#/orders?f=' + flt.dataset.filter);
 });
 document.addEventListener('keydown', e => {
   if (e.key === 'Enter' && e.target.matches?.('[data-go][role=link]')) go(e.target.dataset.go);

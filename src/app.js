@@ -77,7 +77,8 @@ const publicUser = u => ({
 
 export function createApp(db) {
   // ---------- orders ----------
-  const orderSelect = `SELECT o.*, COALESCE((SELECT SUM(p.amount) FROM payments p WHERE p.order_id = o.id), 0)::int AS paid
+  const orderSelect = `SELECT o.*, COALESCE((SELECT SUM(p.amount) FROM payments p WHERE p.order_id = o.id), 0)::int AS paid,
+                         (SELECT string_agg(i.name, ', ' ORDER BY i.name) FROM order_items i WHERE i.order_id = o.id) AS items_summary
                        FROM orders o`;
 
   async function loadOrder(q, user, id) {
