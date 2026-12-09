@@ -203,6 +203,30 @@ function collectRow(c) {
     ${c.phone ? html`<a class="icon-btn wa" target="_blank" rel="noopener" aria-label="Remind ${c.name} on WhatsApp" href="${waLink(c.phone, balanceMessage(c, state.user))}">${icon.chat}</a>` : ''}</div>`;
 }
 
+function moneyCard(s, monthName) {
+  const thisM = s.trend[s.trend.length - 1], lastM = s.trend[s.trend.length - 2];
+  const delta = lastM.received > 0 ? Math.round((thisM.received - lastM.received) / lastM.received * 100) : null;
+  const goalPct = s.goal > 0 ? Math.min(100, Math.round(thisM.received / s.goal * 100)) : 0;
+  const peak = Math.max(1, ...s.trend.map(t => t.received));
+  const lastName = fmtDate(lastM.month + '-01', { month: 'long' });
+  return html`<section class="stack"><div class="section-title"><h2>My money</h2><a href="#/reports">Details</a></div>
+    <div class="card stack money">
+      <div><div class="muted small">Received in ${monthName}</div>
+        <div class="money-big">${inr(thisM.received)}</div>
+        ${delta === null ? '' : html`<div class="small ${delta >= 0 ? 'up' : 'down'}">${delta >= 0 ? '▲' : '▼'} ${Math.abs(delta)}% vs ${lastName}</div>`}</div>
+      ${s.goal > 0 ? html`<div class="stack tight"><div class="row between small"><span>${goalPct}% of your ${inr(s.goal)} goal</span>
+          <span class="muted">${thisM.received >= s.goal ? 'Goal reached' : inr(s.goal - thisM.received) + ' to go'}</span></div>
+          <div class="bar" role="progressbar" aria-valuenow="${goalPct}" aria-valuemin="0" aria-valuemax="100"><i data-w="${goalPct}"></i></div></div>`
+        : html`<a class="small" href="#/profile"><b>Set a monthly goal</b> to track your progress</a>`}
+      <div class="strip"><div class="cell"><span>Orders</span><b>${s.stats.orders}</b></div>
+        <div class="cell"><span>Booked</span><b>${inr(s.stats.revenue)}</b></div>
+        <div class="cell due"><span>To collect</span><b>${inr(s.owed.total)}</b></div></div>
+      <div class="trend" aria-label="Received in the last six months">${s.trend.map(t => html`
+        <div class="trend-row"><span>${fmtDate(t.month + '-01', { month: 'short' })}</span>
+          <div class="bar thin"><i data-w="${Math.round(t.received / peak * 100)}"></i></div><b>${inr(t.received)}</b></div>`)}</div>
+    </div></section>`;
+}
+
 function tomorrowCard(list) {
   if (!list.length) return '';
   return html`<section class="stack"><div class="section-title"><h2>Tomorrow</h2><span class="muted small">${list.length} ${list.length === 1 ? 'client' : 'clients'}</span></div>
@@ -326,10 +350,7 @@ async function viewToday(id) {
       ${more ? html`<section class="stack"><div class="section-title"><h2>Coming up</h2><a href="#/orders">All orders</a></div>${groupedOrders(s.upcoming)}</section>` : ''}
       ${tomorrowCard(s.tomorrow)}
       ${collectCard(s.owed)}
-      <section class="stack"><div class="section-title"><h2>${monthName}</h2><a href="#/reports">Details</a></div>
-        <div class="strip"><div class="cell"><span>Orders</span><b>${s.stats.orders}</b></div>
-          <div class="cell"><span>Received</span><b>${inr(s.stats.received)}</b></div>
-          <div class="cell due"><span>To collect</span><b>${inr(s.stats.due)}</b></div></div></section>`,
+      ${moneyCard(s, monthName)}`,
   });
   app.onclick = async e => {
     const done = e.target.closest('[data-done]');

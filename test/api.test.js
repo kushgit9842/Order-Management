@@ -230,3 +230,13 @@ test('availability: open slots respect the travel buffer, days off block booking
   assert.deepEqual((await other.call('GET', '/api/blocks')).data.blocks, []);
   assert.equal((await mua.call('DELETE', '/api/blocks/' + blocks[0].id)).status, 200);
 });
+
+test('summary returns a six-month earnings trend and the goal', async () => {
+  const mua = await readyUser('trend@test.dev');
+  await mua.call('POST', '/api/me', { name: 'T', business_name: '', phone: '', buffer_min: 30, upi_id: '', monthly_goal: 2000000 });
+  const res = (await mua.call('GET', '/api/summary')).data;
+  assert.equal(res.trend.length, 6);
+  assert.equal(res.goal, 2000000);
+  assert.equal(res.trend[5].month, res.today.slice(0, 7));
+  assert.ok(res.trend.every(t => t.received === 0));
+});

@@ -243,3 +243,13 @@ input:focus, select:focus, textarea:focus { outline: 2px solid var(--accent); ou
 .verdict.part b { color: #a86a14; }
 .verdict.busy b { color: var(--accent); }
 .home-quick { grid-template-columns: repeat(3, 1fr); }
+
+/* money card */
+.money-big { font: 600 2rem/1.15 var(--serif); }
+.money .up { color: #2f7a4f; } .money .down { color: var(--accent); }
+.trend { display: grid; gap: 8px; }
+.trend-row { display: grid; grid-template-columns: 34px 1fr auto; gap: 10px; align-items: center; font-size: .85rem; }
+.trend-row span { color: var(--muted); }
+.trend-row b { min-width: 64px; text-align: right; font-weight: 600; }
+.bar.thin { height: 8px; }
+.stack.tight { gap: 6px; }
