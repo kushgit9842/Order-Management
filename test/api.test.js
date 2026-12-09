@@ -192,11 +192,12 @@ test('money to collect groups balances per client and stays private', async () =
   await a.call('POST', '/api/orders', order({ date: '2030-06-02', time: '15:00' }));
   await a.call('POST', `/api/orders/${one.data.id}/payments`, { amount: 400000, method: 'UPI', date: '2030-06-01' });
   const owed = (await a.call('GET', '/api/summary')).data.owed;
-  assert.equal(owed.clients.length, 1);
-  assert.equal(owed.clients[0].orders, 2);
-  assert.equal(owed.clients[0].due, 1600000);
+  assert.equal(owed.clientCount, 1);
+  assert.equal(owed.orders.length, 2);
+  assert.equal(owed.orders[0].date, '2030-06-01');
+  assert.equal(owed.orders[0].total - owed.orders[0].paid, 600000);
   assert.equal(owed.total, 1600000);
-  assert.deepEqual((await b.call('GET', '/api/summary')).data.owed.clients, []);
+  assert.deepEqual((await b.call('GET', '/api/summary')).data.owed.orders, []);
 });
 
 test('summary returns a six-month earnings trend', async () => {

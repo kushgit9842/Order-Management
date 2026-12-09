@@ -240,13 +240,16 @@ export function createApp(db) {
   }
 
   // ---------- dashboards ----------
+  // Orders with money still to come in, oldest first (capped at 500, far beyond a normal month).
   async function collect(user) {
     const { rows } = await db.query(
-      `SELECT x.client_id, max(x.client_name) AS name, max(x.client_phone) AS phone, count(*)::int AS orders,
-              SUM(x.total - x.paid)::int AS due, MIN(x.date) AS oldest
+      `SELECT x.id, x.client_id, x.client_name, x.client_phone, x.date, x.total, x.paid, x.items_summary
        FROM (${orderSelect} WHERE o.owner_id=$1 AND o.status <> 'Cancelled') x
-       WHERE x.total > x.paid GROUP BY x.client_id ORDER BY MIN(x.date)`, [user.id]);
-    return { clients: rows, total: rows.reduce((sum, c) => sum + c.due, 0) };
+       WHERE x.total > x.paid ORDER BY x.date, x.created_at LIMIT 500`, [user.id]);
+    return {
+      orders: rows, clientCount: new Set(rows.map(r => r.client_id)).size,
+      total: rows.reduce((sum, r) => sum + r.total - r.paid, 0),
+    };
   }
 
   async function summary(user, params) {
@@ -256,7 +259,7 @@ export function createApp(db) {
     const months = lastSixMonths(today);
     const [todayRows, upcoming, stats, received, top, owed, paid, booked, count] = await Promise.all([
       db.query(`${orderSelect} WHERE o.owner_id=$1 AND o.date=$2 AND o.status <> 'Cancelled' ORDER BY o.created_at`, [user.id, today]),
-      db.query(`${orderSelect} WHERE o.owner_id=$1 AND o.date >= $2 AND o.status = 'Confirmed' ORDER BY o.date,o.time LIMIT 20`, [user.id, today]),
+      db.query(`${orderSelect} WHERE o.owner_id=$1 AND o.date >= $2 AND o.status = 'Confirmed' ORDER BY o.date,o.time LIMIT 200`, [user.id, today]),
       db.query(`SELECT count(*)::int AS orders, COALESCE(SUM(o.total),0)::int AS revenue,
                   count(*) FILTER (WHERE o.status = 'Confirmed')::int AS upcoming,
                   count(*) FILTER (WHERE o.status = 'Completed')::int AS completed,

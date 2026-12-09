@@ -357,3 +357,14 @@ input:focus, select:focus, textarea:focus { outline: 2px solid var(--accent); ou
 .cal .dow { text-transform: none; }
 .period { width: auto; min-width: 0; flex: none; }
 .head-row h2 { white-space: nowrap; }
+
+/* Overview lists: about four and a half rows show, the rest scroll (the half row hints that there is more) */
+.scroll { overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
+.collect-scroll { max-height: calc(var(--row-h, 72px) * 4.5); }
+.orders-scroll { max-height: calc(var(--row-h, 82px) * 4.5); }
+.row.collect { cursor: pointer; }
+.row.collect:active { background: var(--accent-soft); }
+.section-title .period { margin-bottom: 0; }
+.section-title { align-items: center; }
+.row.collect .grow { min-width: 0; }
+.row.collect .grow .small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

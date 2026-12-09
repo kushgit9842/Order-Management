@@ -175,11 +175,13 @@ const mapsLink = venue => `https://www.google.com/maps/search/?api=1&query=${enc
 const daysSince = ymd => Math.round((Date.parse(todayIST() + 'T00:00:00Z') - Date.parse(ymd + 'T00:00:00Z')) / 86_400_000);
 const since = oldest => { const d = daysSince(oldest); return d > 0 ? `${d} ${d === 1 ? 'day' : 'days'} overdue` : d === 0 ? 'Due today' : 'Upcoming booking'; };
 
-function collectRow(c) {
-  return html`<div class="row collect"><div class="grow"><b>${c.name}</b>
-    <div class="muted small">${since(c.oldest)}${c.orders > 1 ? ' · ' + c.orders + ' orders' : ''}</div></div>
-    <b class="st due">${inr(c.due)}</b>
-    ${c.phone ? html`<a class="icon-btn wa" target="_blank" rel="noopener" aria-label="Remind ${c.name} on WhatsApp" href="${waLink(c.phone, balanceMessage(c, state.user))}">${icon.chat}</a>` : ''}</div>`;
+// One order with money still to come in. Tapping the row opens the order (where it can be edited).
+function collectRow(o) {
+  const due = o.total - o.paid;
+  return html`<div class="row collect" data-go="#/orders/${o.id}" role="link" tabindex="0"><div class="grow"><b>${o.client_name}</b>
+    <div class="muted small">${since(o.date)} · ${fmtDate(o.date, { day: 'numeric', month: 'short' })}${o.items_summary ? ' · ' + o.items_summary : ''}</div></div>
+    <b class="st due">${inr(due)}</b>
+    ${o.client_phone ? html`<a class="icon-btn wa" target="_blank" rel="noopener" aria-label="Remind ${o.client_name} on WhatsApp" href="${waLink(o.client_phone, balanceMessage({ name: o.client_name, due, orders: 1 }, state.user))}">${icon.chat}</a>` : ''}</div>`;
 }
 
 function setupCard(s, services) {
@@ -227,18 +229,49 @@ function moneyCard(s, monthName) {
     </div></section>`;
 }
 
-// Confirmed orders from today on (anything not completed or cancelled).
-function upcomingCard(list) {
-  return html`<section class="stack"><div class="section-title"><h2>Upcoming orders</h2><a href="#/orders">All orders</a></div>
-    ${list.length ? html`<div class="rows">${list.map(orderCard)}</div>`
-      : html`<div class="empty"><b>No upcoming orders</b><button class="btn primary" data-new-order="">${icon.plus} Add an order</button></div>`}</section>`;
-}
+// ---------- Overview lists: scroll after four rows, with a date filter ----------
+const monthOf = (ym, n) => { const [y, m] = ym.split('-').map(Number); return new Date(Date.UTC(y, m - 1 + n, 1)).toISOString().slice(0, 7); };
+const COLLECT_FILTERS = [['all', 'All pending'], ['overdue', 'Overdue'], ['month', 'This month'], ['last', 'Last month']];
+const UPCOMING_FILTERS = [['all', 'All upcoming'], ['today', 'Today'], ['week', 'Next 7 days'], ['month', 'This month'], ['next', 'Next month']];
+// Does an order date pass the chosen filter?
+const passes = (key, date, today) => {
+  const ym = today.slice(0, 7);
+  switch (key) {
+    case 'overdue': return date < today;
+    case 'today': return date === today;
+    case 'week': return date <= addDays(today, 7);
+    case 'month': return date.slice(0, 7) === ym;
+    case 'last': return date.slice(0, 7) === monthOf(ym, -1);
+    case 'next': return date.slice(0, 7) === monthOf(ym, 1);
+    default: return true;
+  }
+};
+const filterSelect = (id, label, options) => html`<select class="period" id="${id}" aria-label="${label}">${options.map(([k, text]) => html`<option value="${k}">${text}</option>`)}</select>`;
 
 function collectCard(owed) {
-  if (!owed.clients.length) return '';
-  return html`<section class="stack"><div class="section-title"><h2>To collect</h2></div>
-    <div class="card collect-total"><span class="muted">Pending from ${owed.clients.length} ${owed.clients.length === 1 ? 'client' : 'clients'}</span><b class="serif">${inr(owed.total)}</b></div>
-    <div class="list">${owed.clients.slice(0, 3).map(collectRow)}</div></section>`;
+  if (!owed.orders.length) return '';
+  return html`<section class="stack"><div class="section-title"><h2>To collect</h2>${filterSelect('collect-filter', 'Filter pending payments', COLLECT_FILTERS)}</div>
+    <div class="card collect-total"><span class="muted" id="collect-note"></span><b class="serif" id="collect-sum"></b></div>
+    <div class="list scroll collect-scroll" id="collect-list"></div></section>`;
+}
+function paintCollect(owed, today, key) {
+  const list = owed.orders.filter(o => passes(key, o.date, today));
+  const due = list.reduce((sum, o) => sum + o.total - o.paid, 0);
+  const clients = new Set(list.map(o => o.client_id)).size;
+  $('#collect-note').textContent = list.length ? `${list.length} ${list.length === 1 ? 'order' : 'orders'} · ${clients} ${clients === 1 ? 'client' : 'clients'}` : 'Nothing pending here';
+  $('#collect-sum').textContent = inr(due);
+  $('#collect-list').innerHTML = list.map(collectRow).join('');
+}
+
+// Confirmed orders from today on (anything not completed or cancelled).
+function upcomingCard() {
+  return html`<section class="stack"><div class="section-title"><h2>Upcoming orders</h2>${filterSelect('upcoming-filter', 'Filter upcoming orders', UPCOMING_FILTERS)}</div>
+    <div class="rows scroll orders-scroll" id="upcoming-list"></div></section>`;
+}
+function paintUpcoming(upcoming, today, key) {
+  const list = upcoming.filter(o => passes(key, o.date, today));
+  $('#upcoming-list').innerHTML = (list.length ? list.map(orderCard)
+    : [html`<div class="empty"><b>No upcoming orders</b><button class="btn primary" data-new-order="">${icon.plus} Add an order</button></div>`]).join('');
 }
 
 // ---------- screens ----------
@@ -275,11 +308,17 @@ async function viewToday(id, query = '') {
       <section class="stack"><div class="head-row"><h2>Order summary</h2>${periodSelect(s)}</div>${summaryCards(s)}</section>
       <div class="cols">
       <div class="col">${collectCard(s.owed)}</div>
-      <div class="col">${upcomingCard(s.upcoming)}</div>
+      <div class="col">${upcomingCard()}</div>
       </div>
       ${moneyCard(s, monthName)}`,
   });
   $('#period')?.addEventListener('change', e => go('#/today?m=' + e.target.value));
+  paintUpcoming(s.upcoming, s.today, 'all');
+  $('#upcoming-filter').addEventListener('change', e => paintUpcoming(s.upcoming, s.today, e.target.value));
+  if ($('#collect-filter')) {
+    paintCollect(s.owed, s.today, 'all');
+    $('#collect-filter').addEventListener('change', e => paintCollect(s.owed, s.today, e.target.value));
+  }
   app.onclick = async e => {
     if (e.target.closest('[data-install]') && installPrompt) { installPrompt.prompt(); installPrompt = null; return; }
     if (e.target.closest('[data-hide-setup]')) { try { localStorage.setItem('setup-hidden', '1'); } catch { /* private mode */ } route(); }
