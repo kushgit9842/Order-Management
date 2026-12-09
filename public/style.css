@@ -236,3 +236,10 @@ input:focus, select:focus, textarea:focus { outline: 2px solid var(--accent); ou
 .collect-total b { font-size: 1.6rem; color: var(--accent); }
 .row a.plain, .row.collect a.grow { color: inherit; text-decoration: none; min-width: 0; }
 .icon-btn.wa { color: var(--accent); }
+
+/* availability + home quick actions */
+.verdict b { font-size: 1.5rem; }
+.verdict.free b { color: #2f7a4f; }
+.verdict.part b { color: #a86a14; }
+.verdict.busy b { color: var(--accent); }
+.home-quick { grid-template-columns: repeat(3, 1fr); }

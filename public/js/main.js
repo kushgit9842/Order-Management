@@ -232,6 +232,59 @@ async function viewCollect(id) {
   });
 }
 
+const minsOf = hhmm => Number(hhmm.slice(0, 2)) * 60 + Number(hhmm.slice(3));
+async function viewFree(id, query) {
+  const asked = new URLSearchParams(query).get('d') ?? '';
+  const d = /^20\d{2}-\d{2}-\d{2}$/.test(asked) ? asked : todayIST();
+  shell({ title: 'Am I free?', back: '#/today', body: skeleton(3) });
+  const [day, { blocks }] = await Promise.all([api('/free?date=' + d), api('/blocks')]);
+  if (id !== renderId) return;
+  const verdict = day.block ? 'Not available' : day.orders.length === 0 ? 'Free all day' : day.gaps.length ? 'Partly free' : 'Fully booked';
+  const tone = day.block || !day.gaps.length ? 'busy' : day.orders.length ? 'part' : 'free';
+  shell({
+    title: 'Am I free?', back: '#/today',
+    body: html`
+      <div class="field"><label for="free-date">Pick a date</label><input id="free-date" type="date" value="${d}"></div>
+      <section class="card verdict ${tone}"><div class="muted small">${fmtDate(d, { weekday: 'long', day: 'numeric', month: 'long' })}</div>
+        <b class="serif">${verdict}</b>${day.block?.note ? html`<div class="muted">${day.block.note}</div>` : ''}</section>
+      ${day.orders.length ? html`<div class="section-title"><h2>Booked</h2></div><div class="rows">${day.orders.map(o => orderCard(o))}</div>` : ''}
+      ${day.gaps.length ? html`<div class="section-title"><h2>Open slots</h2></div><div class="list">${day.gaps.map(g => html`<div class="row between"><span>${fmtTime(g.from)} – ${fmtTime(g.to)}</span><span class="muted small">${durationLabel(minsOf(g.to) - minsOf(g.from))}</span></div>`)}</div>
+        <p class="muted small">Slots keep your ${state.user.buffer_min}-minute travel buffer around bookings. Showing 6 am to 10 pm.</p>` : ''}
+      <div class="stack">
+        ${day.block ? html`<button class="btn block" data-unblock="${day.block.id}">Make this day available</button>`
+          : html`<button class="btn primary block" data-new-order="${d}">${icon.plus} Add an order on this day</button><button class="btn block" data-block="${d}">Mark as not available</button>`}
+      </div>
+      <div class="section-title"><h2>Your days off</h2></div>
+      ${blocks.length ? html`<div class="list">${blocks.map(b => html`<div class="row"><a class="grow plain" href="#/free?d=${b.date}"><b>${fmtDate(b.date, { weekday: 'short', day: 'numeric', month: 'short' })}</b><div class="muted small">${b.note || 'Not available'}</div></a>
+        <button class="icon-btn" data-unblock="${b.id}" aria-label="Remove day off">${icon.trash}</button></div>`)}</div>`
+        : html`<p class="muted">No days off marked. Block leave, travel or festival days so you never double-book.</p>`}
+      <button class="btn block" data-block-range="">Block several days</button>`,
+  });
+  $('#free-date').addEventListener('change', e => { if (e.target.value) go('#/free?d=' + e.target.value); });
+  app.onclick = async e => {
+    const un = e.target.closest('[data-unblock]');
+    if (un) {
+      try { await api('/blocks/' + un.dataset.unblock, { method: 'DELETE' }); toast('Day is available again'); route(); }
+      catch (error) { toast(errMsg(error), true); }
+      return;
+    }
+    const one = e.target.closest('[data-block]');
+    const range = e.target.closest('[data-block-range]');
+    if (!one && !range) return;
+    const start = one ? one.dataset.block : d;
+    openSheet({
+      title: range ? 'Block several days' : 'Mark as not available', submit: 'Save',
+      body: html`<div class="grid2">${field(range ? 'From' : 'Date', html`<input id="b-from" type="date" name="from" required value="${start}">`, 'b-from')}
+        ${range ? field('To', html`<input id="b-to" type="date" name="to" required value="${start}">`, 'b-to') : ''}</div>
+        ${field('Note (optional)', html`<input id="b-note" name="note" maxlength="120" placeholder="e.g. Out of town">`, 'b-note')}`,
+      onSubmit: async (form, { close }) => {
+        await api('/blocks', { method: 'POST', body: { date: val(form, 'from'), end_date: range ? val(form, 'to') : '', note: val(form, 'note') } });
+        close(); toast('Saved'); route();
+      },
+    });
+  };
+}
+
 async function markDone(orderId) {
   const o = await api('/orders/' + orderId);
   await api('/orders/' + orderId, { method: 'PUT', body: {
@@ -261,6 +314,11 @@ async function viewToday(id) {
     body: html`
       <section class="greet"><div class="date">${fmtDate(s.today, { weekday: 'long', day: 'numeric', month: 'long' })}</div>
         <h2>${greeting()}${first ? ', ' + first : ''}</h2><p>${line}</p></section>
+      <div class="quick home-quick">
+        <button data-new-order="">${icon.plus}New order</button>
+        <a href="#/free">${icon.calendar}Am I free?</a>
+        <a href="#/collect">${icon.chart}To collect</a>
+      </div>
       ${nextUp(s)}
       ${!services.length ? html`<div class="notice">Add your services and prices once, and new orders take seconds. <a href="#/catalog"><b>Set up services</b></a></div>` : ''}
       <section class="stack"><div class="section-title"><h2>Today</h2></div>
@@ -504,7 +562,8 @@ async function orderForm({ order, prefill = {} } = {}) {
       catch (error) {
         const c = error.data?.conflict;
         if (!c) throw error;
-        if (!confirm(`This overlaps ${c.client_name} at ${fmtTime(c.time)} (${durationLabel(c.duration_min)}). Save anyway?`)) return;
+        if (c.blocked) { if (!confirm('You marked this day as not available' + (c.note ? ` (${c.note})` : '') + '. Save anyway?')) return; }
+        else if (!confirm(`This overlaps ${c.client_name} at ${fmtTime(c.time)} (${durationLabel(c.duration_min)}). Save anyway?`)) return;
         result = await send({ allowConflict: true });
       }
       state.clients = null;
@@ -924,6 +983,7 @@ async function route() {
     else if (path === 'clients' && arg) await viewClient(id, arg);
     else if (path === 'clients') await viewClients(id, query);
     else if (path === 'more') viewMore();
+    else if (path === 'free') await viewFree(id, query);
     else if (path === 'collect') await viewCollect(id);
     else if (path === 'catalog') await viewCatalog(id);
     else if (path === 'reports') await viewReports(id, query);
