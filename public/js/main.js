@@ -1,3 +1,4 @@
+import { balanceMessage, confirmationMessage, reminderMessage } from './messages.js';
 import {
   $, $$, ApiError, addDays, api, dayLabel, durationLabel, endTime, esc, fmtDate, fmtTime, hooks, html, inr,
   fromMin, nowIST, phoneDigits, raw, toMin, toPaise, toRupees, todayIST,
@@ -305,8 +306,7 @@ async function viewOrder(id, orderId) {
   const balance = o.total - o.paid;
   const pct = o.total ? Math.min(100, Math.round(o.paid / o.total * 100)) : 100;
   const wa = phoneDigits(o.client_phone);
-  const message = `Hi ${o.client_name}, your booking is confirmed for ${fmtDate(o.date, { weekday: 'long', day: 'numeric', month: 'long' })} at ${fmtTime(o.time)}`
-    + (o.venue ? ` at ${o.venue}` : '') + `. Total: ${inr(o.total)}` + (balance > 0 ? `, balance due: ${inr(balance)}` : ' (fully paid)') + '. Thank you!';
+  const message = confirmationMessage(o, state.user);
   shell({
     title: o.client_name, back: '#/orders',
     action: html`<button class="icon-btn" data-edit-order aria-label="Edit order">${raw('<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg>')}</button>`,
@@ -318,8 +318,8 @@ async function viewOrder(id, orderId) {
       </section>
       ${o.client_phone || o.venue ? html`<div class="quick">
         ${o.client_phone ? html`<a href="tel:${o.client_phone}">${icon.phone}Call</a>
-          <a target="_blank" rel="noopener" href="https://wa.me/${wa}?text=${encodeURIComponent(message)}">${icon.chat}WhatsApp</a>` : ''}
-        ${o.venue ? html`<a target="_blank" rel="noopener" href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(o.venue)}">${icon.pin}Directions</a>` : ''}</div>` : ''}
+          <a target="_blank" rel="noopener" href="https://wa.me/${wa}?text=${encodeURIComponent(message)}">${icon.chat}Send details</a>` : ''}
+        ${o.venue ? html`<a target="_blank" rel="noopener" href="${mapsLink(o.venue)}">${icon.pin}Directions</a>` : ''}</div>` : ''}
       ${o.venue || o.client_phone || o.notes ? html`<div class="card stack">
         <dl class="kv">${o.venue ? html`<dt>Venue</dt><dd>${o.venue}</dd>` : ''}${o.client_phone ? html`<dt>Phone</dt><dd>${o.client_phone}</dd>` : ''}</dl>
         ${o.notes ? html`<p class="muted">${o.notes}</p>` : ''}</div>` : ''}
@@ -393,6 +393,17 @@ function paymentForm(order) {
   });
 }
 
+function offerConfirmation(o, id) {
+  toast('Order saved');
+  if (!o.client_phone) return;
+  const text = confirmationMessage(o, state.user);
+  openSheet({
+    title: 'Send confirmation', submit: 'Open WhatsApp', cancel: 'Not now',
+    body: html`<p class="muted">Send ${o.client_name} the booking details on WhatsApp. You can edit the message before sending.</p><pre class="msg">${text}</pre>`,
+    onSubmit: (form, { close }) => { window.open(waLink(o.client_phone, text), '_blank', 'noopener'); close(); },
+  });
+}
+
 const DURATIONS = [30, 45, 60, 90, 120, 150, 180, 240, 300, 360, 480];
 async function orderForm({ order, prefill = {} } = {}) {
   let services = [], clients = [];
@@ -434,6 +445,8 @@ async function orderForm({ order, prefill = {} } = {}) {
         </select></div>
       ${field('Discount (₹)', html`<input id="f-discount" name="discount" inputmode="decimal" value="${toRupees(o.discount)}">`, 'f-discount')}
       <div class="total-box"><span>Total</span><span id="total"></span></div>
+      ${editing ? '' : html`<div class="grid2">${field('Advance received (₹)', html`<input id="f-adv" name="advance" inputmode="decimal" placeholder="0">`, 'f-adv')}
+        ${field('Paid by', html`<select id="f-advm" name="advance_method">${['UPI', 'Cash', 'Card', 'Bank transfer'].map(x => html`<option>${x}</option>`)}</select>`, 'f-advm')}</div>`}
       ${editing ? field('Status', html`<select id="f-status" name="status">${['Confirmed', 'Completed', 'Cancelled'].map(s => html`<option ${s === o.status ? raw('selected') : ''}>${s}</option>`)}</select>`, 'f-status') : ''}
       ${field('Notes', html`<textarea id="f-notes" name="notes" maxlength="2000">${o.notes}</textarea>`, 'f-notes')}`,
     onSubmit: async (form, { close, showError }) => {
@@ -458,8 +471,19 @@ async function orderForm({ order, prefill = {} } = {}) {
         result = await send({ allowConflict: true });
       }
       state.clients = null;
-      close(); toast(editing ? 'Order updated' : 'Order saved');
-      if (editing) route(); else go('#/orders/' + result.id);
+      let paid = 0;
+      if (!editing) {
+        const advance = toPaise(val(form, 'advance') || '0');
+        const total = items.reduce((sum, i) => sum + i.price * i.qty, 0) - discount;
+        if (advance > 0) {
+          if (advance > total) { close(); go('#/orders/' + result.id); return toast('Order saved. The advance was more than the total, so add it by hand.', true); }
+          await api('/orders/' + result.id + '/payments', { method: 'POST', body: { amount: advance, method: val(form, 'advance_method'), date: todayIST(), note: 'Advance' } });
+          paid = advance;
+        }
+        close(); go('#/orders/' + result.id);
+        return offerConfirmation({ ...payload, items, total, paid }, result.id);
+      }
+      close(); toast('Order updated'); route();
     },
   });
 
@@ -703,6 +727,8 @@ function viewProfile() {
       ${field('Your name', html`<input id="p-name" name="name" maxlength="100" value="${u.name}">`, 'p-name')}
       ${field('Business name', html`<input id="p-biz" name="business_name" maxlength="120" value="${u.business_name}">`, 'p-biz')}
       ${field('Phone', html`<input id="p-phone" name="phone" type="tel" maxlength="30" value="${u.phone}">`, 'p-phone')}
+      ${field('UPI ID (shown in your WhatsApp messages)', html`<input id="p-upi" name="upi_id" maxlength="80" autocapitalize="none" placeholder="yourname@bank" value="${u.upi_id}">`, 'p-upi')}
+      ${field('Monthly earnings goal (₹, optional)', html`<input id="p-goal" name="monthly_goal" inputmode="decimal" value="${u.monthly_goal ? toRupees(u.monthly_goal) : ''}">`, 'p-goal')}
       ${field('Travel buffer between orders (minutes)', html`<input id="p-buf" name="buffer_min" inputmode="numeric" value="${u.buffer_min}">`, 'p-buf')}
       <p class="muted small">Used to warn you when two orders are too close together.</p>
       <div class="error hidden" id="p-error" role="alert"></div>
@@ -713,7 +739,7 @@ function viewProfile() {
     e.preventDefault();
     const f = e.target;
     try {
-      const { user } = await api('/me', { method: 'POST', body: { name: val(f, 'name'), business_name: val(f, 'business_name'), phone: val(f, 'phone'), buffer_min: Number(val(f, 'buffer_min')) } });
+      const { user } = await api('/me', { method: 'POST', body: { name: val(f, 'name'), business_name: val(f, 'business_name'), phone: val(f, 'phone'), buffer_min: Number(val(f, 'buffer_min')), upi_id: val(f, 'upi_id'), monthly_goal: toPaise(val(f, 'monthly_goal') || '0') } });
       state.user = user; toast('Profile saved'); $('#p-error').classList.add('hidden');
     } catch (error) { const el = $('#p-error'); el.textContent = errMsg(error); el.classList.remove('hidden'); }
   });

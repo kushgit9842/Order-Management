@@ -72,6 +72,7 @@ const checkPassword = value => {
 const publicUser = u => ({
   id: u.id, email: u.email, name: u.name, business_name: u.business_name, phone: u.phone,
   is_admin: u.is_admin, must_change_password: u.must_change_password, buffer_min: u.buffer_min,
+  upi_id: u.upi_id, monthly_goal: u.monthly_goal,
 });
 
 export function createApp(db) {
@@ -408,8 +409,11 @@ export function createApp(db) {
       const business = text(body, 'business_name', 120);
       const phone = text(body, 'phone', 30);
       const buffer = int(body.buffer_min ?? 30, 0, 240, 'Travel buffer must be 0 to 240 minutes.');
-      const { rows } = await db.query('UPDATE users SET name=$1,business_name=$2,phone=$3,buffer_min=$4 WHERE id=$5 RETURNING *',
-        [name, business, phone, buffer, user.id]);
+      const upi = text(body, 'upi_id', 80);
+      if (upi && !/^[w.-]{2,}@[w.-]{2,}$/.test(upi)) throw new HttpError('Enter a valid UPI ID, like name@bank.');
+      const goal = money(body.monthly_goal ?? 0, true);
+      const { rows } = await db.query('UPDATE users SET name=$1,business_name=$2,phone=$3,buffer_min=$4,upi_id=$5,monthly_goal=$6 WHERE id=$7 RETURNING *',
+        [name, business, phone, buffer, upi, goal, user.id]);
       return json({ user: publicUser(rows[0]) });
     }
     if (method === 'POST' && resource === 'orders' && !id) return json(await saveOrder(user, body), 201);

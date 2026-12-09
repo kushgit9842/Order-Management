@@ -167,3 +167,20 @@ test('cross-site writes are rejected', async () => {
   }));
   assert.equal(response.status, 403);
 });
+
+async function readyUser(email) {
+  await db.query('INSERT INTO users(email,name,password_hash,must_change_password) VALUES ($1,$2,$3,false)',
+    [email, email.split('@')[0], await hashPassword('password1')]);
+  return loginAs(email, 'password1');
+}
+
+test('profile saves UPI id and goal, and rejects a malformed UPI id', async () => {
+  const mua = await readyUser('upi@test.dev');
+  const profile = { name: 'U', business_name: 'U Studio', phone: '', buffer_min: 30 };
+  const bad = await mua.call('POST', '/api/me', { ...profile, upi_id: 'not a upi', monthly_goal: 0 });
+  assert.equal(bad.status, 400);
+  const ok = await mua.call('POST', '/api/me', { ...profile, upi_id: 'u.studio@okbank', monthly_goal: 5000000 });
+  assert.equal(ok.status, 200);
+  assert.equal(ok.data.user.upi_id, 'u.studio@okbank');
+  assert.equal((await mua.call('GET', '/api/me')).data.user.monthly_goal, 5000000);
+});
