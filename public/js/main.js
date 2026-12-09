@@ -168,7 +168,7 @@ function warm() {
   loadServices().catch(() => {});
   loadClients().catch(() => {});
   setTimeout(() => {
-    const paths = ['/orders?' + new URLSearchParams({ limit: '30', offset: '0', from: todayIST(), status: 'Confirmed' }), '/summary?month=' + todayIST().slice(0, 7)];
+    const paths = ['/orders?' + new URLSearchParams({ limit: '30', offset: '0', sort: 'desc' }), '/summary?month=all'];
     for (const p of paths) if (!memo.has(p)) api(p).then(d => memo.set(p, d)).catch(() => {});
   }, 600);
 }
@@ -315,7 +315,7 @@ const summaryCards = s => html`<div class="stats">${[
 async function viewToday(id, query = '') {
   const asked = new URLSearchParams(query).get('m') ?? '';
   const servicesReady = loadServices().catch(() => []);
-  await swr(id, '/summary' + (asked === 'all' || /^20\d{2}-(0[1-9]|1[0-2])$/.test(asked) ? '?month=' + asked : ''), {
+  await swr(id, '/summary?month=' + (/^20\d{2}-(0[1-9]|1[0-2])$/.test(asked) ? asked : 'all'), {
     skeleton: () => shell({ title: 'Overview', nav: 'today', newOrder: true, body: skeleton(4) }),
     wait: servicesReady,
     paint: s => {
@@ -353,11 +353,11 @@ async function viewToday(id, query = '') {
 }});
 }
 
-const VIEWS = [['upcoming', 'Upcoming'], ['all', 'All orders'], ['past', 'Past'], ['due', 'Unpaid'], ['Confirmed', 'Confirmed'], ['Completed', 'Completed'], ['Cancelled', 'Cancelled']];
+const VIEWS = [['all', 'All orders'], ['upcoming', 'Upcoming'], ['past', 'Past'], ['due', 'Unpaid'], ['Confirmed', 'Confirmed'], ['Completed', 'Completed'], ['Cancelled', 'Cancelled']];
 const YMD = /^20\d{2}-\d{2}-\d{2}$/;
 async function viewOrders(id, query) {
   const params = new URLSearchParams(query);
-  const view = params.get('due') === '1' ? 'due' : VIEWS.some(([k]) => k === params.get('f')) ? params.get('f') : 'upcoming';
+  const view = params.get('due') === '1' ? 'due' : VIEWS.some(([k]) => k === params.get('f')) ? params.get('f') : 'all';
   let q = params.get('q') ?? '';
   const from = YMD.test(params.get('from') ?? '') ? params.get('from') : '';
   const to = YMD.test(params.get('to') ?? '') ? params.get('to') : '';
@@ -740,8 +740,12 @@ async function viewCatalog(id) {
         const price = toPaise(val(form, 'price'));
         if (!Number.isFinite(price)) throw new ApiError('Enter a valid price.');
         const body = { name: val(form, 'name'), category: val(form, 'category'), price, details: val(form, 'details'), ...(s ? { active: form.elements.active.checked } : {}) };
-        await api(s ? '/services/' + s.id : '/services', { method: s ? 'PUT' : 'POST', body });
-        state.services = null; close(); toast('Service saved'); route();
+        const saved = await api(s ? '/services/' + s.id : '/services', { method: s ? 'PUT' : 'POST', body });
+        // The server sends back the saved row: update the list we already have and redraw at once, with no reload.
+        const list = s ? services.map(x => x.id === saved.id ? saved : x) : [...services, saved];
+        list.sort((x, y) => x.category.localeCompare(y.category) || x.name.localeCompare(y.name));
+        state.services = list; memo.set('/services', { services: list });
+        close(); toast('Service saved'); route();
       },
     });
   };
@@ -749,7 +753,7 @@ async function viewCatalog(id) {
 }
 
 async function viewReports(id, query) {
-  const month = new URLSearchParams(query).get('m') || todayIST().slice(0, 7);
+  const month = new URLSearchParams(query).get('m') || 'all';
   await swr(id, '/summary?month=' + month, { skeleton: () => shell({ title: 'Reports', nav: 'reports', body: skeleton(3) }), paint: s => {
   const peak = Math.max(1, ...s.trend.flatMap(t => [t.received, t.booked]));
   const topPeak = Math.max(1, ...s.top.map(t => t.revenue));

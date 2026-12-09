@@ -226,11 +226,14 @@ export function createApp(db) {
       if (!rows[0]) throw new HttpError('Service not found.', 404);
       return rows[0];
     }
-    const count = (await db.query('SELECT count(*)::int AS n FROM services WHERE owner_id=$1', [user.id])).rows[0].n;
-    if (count >= 300) throw new HttpError('You have reached the limit of 300 services.');
-    return (await db.query(
-      'INSERT INTO services(owner_id,name,category,details,price,duration_min,active) VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING *',
-      [user.id, name, category, details, price, duration, active])).rows[0];
+    // One statement: the 300-service limit is checked inside the insert.
+    const { rows } = await db.query(
+      `INSERT INTO services(owner_id,name,category,details,price,duration_min,active)
+       SELECT $1::uuid,$2::text,$3::text,$4::text,$5::int,$6::int,$7::boolean
+       WHERE (SELECT count(*) FROM services WHERE owner_id=$1::uuid) < 300 RETURNING *`,
+      [user.id, name, category, details, price, duration, active]);
+    if (!rows[0]) throw new HttpError('You have reached the limit of 300 services.');
+    return rows[0];
   }
 
   // Names and phones for the order form's autocomplete.
