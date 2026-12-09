@@ -259,3 +259,4 @@ input:focus, select:focus, textarea:focus { outline: 2px solid var(--accent); ou
 .tick.on { background: var(--ok); border-color: var(--ok); }
 .item.done { opacity: .6; }
 .item.done b { text-decoration: line-through; }
+.setup .item { display: flex; align-items: center; gap: 14px; min-height: 52px; padding-top: 10px; padding-bottom: 10px; }
