@@ -1,0 +1,845 @@
+import {
+  $, $$, ApiError, addDays, api, dayLabel, durationLabel, endTime, esc, fmtDate, fmtTime, hooks, html, inr,
+  phoneDigits, raw, toPaise, toRupees, todayIST,
+} from './util.js';
+
+const app = $('#app');
+const state = { user: null, services: null, clients: null };
+let refocus = null; // id of a search box to refocus after its own re-render
+let renderId = 0; // guards against slow responses painting over a newer screen
+
+// ---------- icons ----------
+const p = d => raw(`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`);
+const icon = {
+  today: p('<path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/>'),
+  orders: p('<rect x="5" y="3" width="14" height="18" rx="2"/><path d="M9 8h6M9 12h6M9 16h3"/>'),
+  calendar: p('<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>'),
+  clients: p('<circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 3.6-6 8-6s8 2 8 6"/>'),
+  more: p('<circle cx="5" cy="12" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="19" cy="12" r="1.5"/>'),
+  plus: p('<path d="M12 5v14M5 12h14"/>'),
+  back: p('<path d="m15 18-6-6 6-6"/>'),
+  close: p('<path d="M6 6l12 12M18 6 6 18"/>'),
+  chev: p('<path d="m9 6 6 6-6 6"/>'),
+  phone: p('<path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1 1 .4 1.9.7 2.8a2 2 0 0 1-.5 2.1L8.1 9.9a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.4c.9.3 1.8.6 2.8.7a2 2 0 0 1 1.7 2z"/>'),
+  chat: p('<path d="M21 12a8.5 8.5 0 0 1-12.5 7.5L3 21l1.5-5.5A8.5 8.5 0 1 1 21 12z"/>'),
+  pin: p('<path d="M12 21s7-6.2 7-11.5A7 7 0 0 0 5 9.5C5 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/>'),
+  trash: p('<path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/>'),
+  tag: p('<path d="M3 12V4h8l10 10-8 8z"/><circle cx="7.5" cy="8.5" r="1"/>'),
+  chart: p('<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>'),
+  user: p('<circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 3.6-6 8-6s8 2 8 6"/>'),
+  shield: p('<path d="M12 3 4 6v6c0 5 3.5 8 8 9 4.5-1 8-4 8-9V6z"/>'),
+  download: p('<path d="M12 3v12m0 0-4-4m4 4 4-4M4 21h16"/>'),
+  logout: p('<path d="M9 4H5a1 1 0 0 0-1 1v14a1 1 0 0 0 1 1h4M16 8l4 4-4 4M20 12H9"/>'),
+  lock: p('<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>'),
+  install: p('<path d="M12 3v12m0 0-4-4m4 4 4-4M5 17v3h14v-3"/>'),
+};
+
+const chevEnd = raw(icon.chev.s.replace('<svg', '<svg class="chev"'));
+
+// ---------- tiny UI helpers ----------
+let toastTimer;
+function toast(message, isError = false) {
+  const el = $('#toast');
+  el.textContent = message;
+  el.className = 'show' + (isError ? ' err' : '');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { el.className = ''; }, 2600);
+}
+const errMsg = e => e instanceof ApiError ? e.message : 'Something went wrong. Please try again.';
+const go = hash => { if (location.hash === hash) route(); else location.hash = hash; };
+
+function applyBars(root = app) {
+  $$('[data-w]', root).forEach(el => { el.style.width = el.dataset.w + '%'; });
+}
+
+function shell({ title, back, nav, fab, action, body }) {
+  app.innerHTML = html`
+    <div class="shell">
+      ${!navigator.onLine ? html`<div class="offline-bar">Offline — showing saved data</div>` : ''}
+      <header class="topbar">
+        ${back ? html`<button class="icon-btn back" data-back="${back}" aria-label="Back">${icon.back}</button>` : ''}
+        <h1>${title}</h1>
+        ${action ?? ''}
+      </header>
+      <main class="content">${body}</main>
+      ${fab ? html`<button class="fab" data-new-order="${fab === true ? '' : fab}">${icon.plus} New order</button>` : ''}
+      ${nav ? navBar(nav) : ''}
+    </div>`.s;
+  applyBars();
+  window.scrollTo(0, 0);
+}
+const navBar = active => html`<nav class="nav" aria-label="Main">${[
+  ['today', 'Today', '#/today'], ['orders', 'Orders', '#/orders'], ['calendar', 'Calendar', '#/calendar'],
+  ['clients', 'Clients', '#/clients'], ['more', 'More', '#/more'],
+].map(([key, label, href]) => html`<a href="${href}" ${active === key ? raw('aria-current="page"') : ''}>${icon[key]}<span>${label}</span></a>`)}</nav>`;
+
+const skeleton = n => html`<div class="stack">${Array.from({ length: n }, () => html`<div class="skeleton"></div>`)}</div>`;
+
+// ---------- sheet (bottom sheet / modal form) ----------
+function openSheet({ title, body, submit = 'Save', onSubmit, onMount, cancel = 'Cancel' }) {
+  const root = $('#sheet-root');
+  root.innerHTML = html`
+    <div class="backdrop" data-sheet-close>
+      <form class="sheet" role="dialog" aria-modal="true" aria-label="${title}" novalidate>
+        <header><h2>${title}</h2><button type="button" class="icon-btn" data-sheet-close aria-label="Close">${icon.close}</button></header>
+        <div class="body">${body}<div class="error hidden" id="sheet-error" role="alert"></div></div>
+        <footer>
+          <button type="button" class="btn" data-sheet-close>${cancel}</button>
+          ${onSubmit ? html`<button type="submit" class="btn primary">${submit}</button>` : ''}
+        </footer>
+      </form>
+    </div>`.s;
+  document.body.style.overflow = 'hidden';
+  const form = $('.sheet', root);
+  const close = () => { root.innerHTML = ''; document.body.style.overflow = ''; document.removeEventListener('keydown', onKey); };
+  const onKey = e => { if (e.key === 'Escape') close(); };
+  document.addEventListener('keydown', onKey);
+  const showError = message => { const el = $('#sheet-error'); el.textContent = message; el.classList.toggle('hidden', !message); };
+  root.querySelectorAll('[data-sheet-close]').forEach(el => el.addEventListener('click', e => {
+    if (el.classList.contains('backdrop') && e.target !== el) return;
+    close();
+  }));
+  form.addEventListener('click', e => e.stopPropagation());
+  if (onSubmit) {
+    form.addEventListener('submit', async e => {
+      e.preventDefault();
+      const button = $('button[type=submit]', form);
+      button.disabled = true;
+      showError('');
+      try { await onSubmit(form, { close, showError }); }
+      catch (error) { showError(errMsg(error)); }
+      finally { button.disabled = false; }
+    });
+  }
+  onMount?.(form, { close, showError });
+  const first = $('input:not([type=hidden]), select, textarea', form);
+  if (first && matchMedia('(hover: hover)').matches) first.focus();
+  return { close, form, showError };
+}
+const field = (label, control, id) => html`<div class="field"><label for="${id}">${label}</label>${control}</div>`;
+const val = (form, name) => (form.elements[name]?.value ?? '').trim();
+
+// ---------- data ----------
+async function loadServices(force = false) {
+  if (!state.services || force) state.services = (await api('/services')).services;
+  return state.services;
+}
+async function loadClients(force = false) {
+  if (!state.clients || force) state.clients = (await api('/clients')).clients;
+  return state.clients;
+}
+const brand = () => state.user.business_name || state.user.name || 'My orders';
+
+// ---------- order pieces ----------
+const payBadge = o => o.status === 'Cancelled' ? html`<span class="badge Cancelled">Cancelled</span>`
+  : o.total - o.paid > 0 ? html`<span class="badge due">${inr(o.total - o.paid)} due</span>`
+    : html`<span class="badge paid">Paid</span>`;
+
+const orderCard = (o, { showDate = false } = {}) => html`
+  <div class="order ${o.status === 'Cancelled' ? 'cancelled' : ''}" data-go="#/orders/${o.id}" role="link" tabindex="0">
+    <div class="when"><b>${fmtTime(o.time)}</b><span>${showDate ? fmtDate(o.date, { day: 'numeric', month: 'short' }) : durationLabel(o.duration_min)}</span></div>
+    <div class="grow"><div class="who">${o.client_name}</div><div class="meta">${o.venue || 'No venue added'}</div></div>
+    <div class="right"><b>${inr(o.total)}</b><div>${payBadge(o)}</div></div>
+  </div>`;
+
+const groupByDate = orders => {
+  const groups = [];
+  for (const o of orders) {
+    const last = groups[groups.length - 1];
+    if (last?.date === o.date) last.items.push(o); else groups.push({ date: o.date, items: [o] });
+  }
+  return groups;
+};
+const groupedOrders = orders => groupByDate(orders).map(g => html`
+  <div class="day-head">${dayLabel(g.date)}</div>${g.items.map(o => orderCard(o))}`);
+
+const emptyOrders = (message = 'No orders here yet.') => html`
+  <div class="empty card"><b>${message}</b><button class="btn primary" data-new-order="">${icon.plus} Add an order</button></div>`;
+
+// ---------- screens ----------
+async function viewToday(id) {
+  shell({ title: brand(), nav: 'today', fab: true, body: skeleton(4) });
+  const s = await api('/summary');
+  if (id !== renderId) return;
+  const services = await loadServices().catch(() => []);
+  if (id !== renderId) return;
+  const monthName = fmtDate(s.today, { month: 'long' });
+  shell({
+    title: brand(), nav: 'today', fab: true,
+    body: html`
+      <section class="hero"><p>${fmtDate(s.today, { weekday: 'long', day: 'numeric', month: 'long' })}</p>
+        <h2>${s.todayOrders.length ? `${s.todayOrders.length} order${s.todayOrders.length > 1 ? 's' : ''} today` : 'Nothing booked today'}</h2>
+        <p>${s.upcoming.length ? `${s.upcoming.length} more in the next 7 days` : 'Your next 7 days are open'}</p></section>
+      <section class="stats" aria-label="${monthName} summary">
+        <div class="stat"><span>${monthName} orders</span><b>${s.stats.orders}</b></div>
+        <div class="stat"><span>Received</span><b>${inr(s.stats.received)}</b></div>
+        <div class="stat due"><span>Balance due</span><b>${inr(s.stats.due)}</b></div>
+      </section>
+      ${!services.length ? html`<div class="notice">Tip: add your services in <a href="#/catalog">Catalog</a> so new orders take seconds.</div>` : ''}
+      <div class="section-title"><h2>Today</h2></div>
+      ${s.todayOrders.length ? html`<div class="stack">${s.todayOrders.map(o => orderCard(o))}</div>` : emptyOrders('Nothing scheduled today.')}
+      ${s.upcoming.length ? html`<div class="section-title"><h2>Coming up</h2><a href="#/orders">See all</a></div>
+        <div class="stack">${groupedOrders(s.upcoming)}</div>` : ''}
+      ${s.dues.length ? html`<div class="section-title"><h2>Balances to collect</h2><a href="#/orders?due=1">See all</a></div>
+        <div class="list">${s.dues.slice(0, 5).map(o => html`
+          <a class="item" href="#/orders/${o.id}"><div class="grow"><b>${o.client_name}</b><div class="muted small">${fmtDate(o.date)}</div></div>
+          <b>${inr(o.total - o.paid)}</b>${chevEnd}</a>`)}</div>` : ''}`,
+  });
+}
+
+const FILTERS = [['upcoming', 'Upcoming'], ['past', 'Past'], ['due', 'Unpaid'], ['all', 'All']];
+async function viewOrders(id, query) {
+  const params = new URLSearchParams(query);
+  const filter = params.get('due') === '1' ? 'due' : params.get('f') ?? 'upcoming';
+  const q = params.get('q') ?? '';
+  const today = todayIST();
+  const build = offset => {
+    const sp = new URLSearchParams({ limit: '30', offset: String(offset) });
+    if (q) sp.set('q', q);
+    if (filter === 'upcoming') { sp.set('from', today); sp.set('status', 'Confirmed'); }
+    if (filter === 'past') { sp.set('to', addDays(today, -1)); sp.set('sort', 'desc'); }
+    if (filter === 'due') sp.set('due', '1');
+    if (filter === 'all') sp.set('sort', 'desc');
+    return '/orders?' + sp;
+  };
+  const head = html`
+    <div class="chips" role="group" aria-label="Filter orders">${FILTERS.map(([key, label]) =>
+      html`<button class="chip" data-filter="${key}" aria-pressed="${filter === key}">${label}</button>`)}</div>
+    <input type="search" id="order-search" placeholder="Search name, phone or venue" value="${q}" aria-label="Search orders" enterkeyhint="search">`;
+  shell({ title: 'Orders', nav: 'orders', fab: true, body: html`${head}<div id="order-list">${skeleton(4)}</div>` });
+  const keepFocus = () => { const el = refocus && $('#' + refocus); if (el) { el.focus(); el.setSelectionRange(el.value.length, el.value.length); } refocus = null; };
+  keepFocus();
+  const { orders, hasMore } = await api(build(0));
+  if (id !== renderId) return;
+  const list = $('#order-list');
+  const paint = (items, more) => {
+    list.innerHTML = (items.length ? html`<div class="stack">${groupedOrders(items)}</div>` : emptyOrders(q ? 'No orders match your search.' : 'No orders here yet.')).s
+      + (more ? '<button class="btn block" id="load-more">Load more</button>' : '');
+  };
+  let all = orders;
+  paint(all, hasMore);
+  list.addEventListener('click', async e => {
+    if (e.target.id !== 'load-more') return;
+    e.target.disabled = true;
+    try {
+      const next = await api(build(all.length));
+      all = all.concat(next.orders);
+      paint(all, next.hasMore);
+    } catch (error) { toast(errMsg(error), true); e.target.disabled = false; }
+  });
+  let timer;
+  $('#order-search').addEventListener('input', e => {
+    clearTimeout(timer);
+    timer = setTimeout(() => {
+      const sp = new URLSearchParams(query);
+      sp.delete('due'); sp.set('f', filter);
+      e.target.value.trim() ? sp.set('q', e.target.value.trim()) : sp.delete('q');
+      history.replaceState(null, '', '#/orders?' + sp);
+      refocus = 'order-search';
+      route();
+    }, 350);
+  });
+}
+
+async function viewOrder(id, orderId) {
+  shell({ title: 'Order', back: '#/orders', body: skeleton(3) });
+  const o = await api('/orders/' + orderId);
+  if (id !== renderId) return;
+  const balance = o.total - o.paid;
+  const pct = o.total ? Math.min(100, Math.round(o.paid / o.total * 100)) : 100;
+  const wa = phoneDigits(o.client_phone);
+  const message = `Hi ${o.client_name}, your booking is confirmed for ${fmtDate(o.date, { weekday: 'long', day: 'numeric', month: 'long' })} at ${fmtTime(o.time)}`
+    + (o.venue ? ` at ${o.venue}` : '') + `. Total: ${inr(o.total)}` + (balance > 0 ? `, balance due: ${inr(balance)}` : ' (fully paid)') + '. Thank you!';
+  shell({
+    title: o.client_name, back: '#/orders',
+    action: html`<button class="icon-btn" data-edit-order aria-label="Edit order">${raw('<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg>')}</button>`,
+    body: html`
+      <div class="card stack">
+        <div class="row between"><span class="badge ${o.status}">${o.status}</span>${payBadge(o)}</div>
+        <dl class="kv">
+          <dt>Date</dt><dd>${fmtDate(o.date, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}</dd>
+          <dt>Time</dt><dd>${fmtTime(o.time)} – ${fmtTime(endTime(o.time, o.duration_min))} (${durationLabel(o.duration_min)})</dd>
+          ${o.venue ? html`<dt>Venue</dt><dd>${o.venue}</dd>` : ''}
+          ${o.client_phone ? html`<dt>Phone</dt><dd>${o.client_phone}</dd>` : ''}
+        </dl>
+        <div class="actions">
+          ${o.client_phone ? html`<a class="btn small" href="tel:${o.client_phone}">${icon.phone} Call</a>
+            <a class="btn small" target="_blank" rel="noopener" href="https://wa.me/${wa}?text=${encodeURIComponent(message)}">${icon.chat} WhatsApp</a>` : ''}
+          ${o.venue ? html`<a class="btn small" target="_blank" rel="noopener" href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(o.venue)}">${icon.pin} Map</a>` : ''}
+        </div>
+        ${o.notes ? html`<p class="muted">${o.notes}</p>` : ''}
+      </div>
+      <div class="section-title"><h2>Services</h2></div>
+      <div class="list">${o.items.map(i => html`<div class="row between"><span>${i.name}${i.qty > 1 ? ` × ${i.qty}` : ''}</span><b>${inr(i.price * i.qty)}</b></div>`)}
+        ${o.discount ? html`<div class="row between muted"><span>Discount</span><span>− ${inr(o.discount)}</span></div>` : ''}
+        <div class="total-row"><span>Total</span><span>${inr(o.total)}</span></div></div>
+      <div class="section-title"><h2>Payments</h2>${o.status !== 'Cancelled' && balance > 0 ? html`<button class="btn small primary" data-add-payment>${icon.plus} Add payment</button>` : ''}</div>
+      <div class="card stack">
+        <div class="bar" role="progressbar" aria-valuenow="${pct}" aria-valuemin="0" aria-valuemax="100"><i data-w="${pct}"></i></div>
+        <div class="row between small"><span>Received <b>${inr(o.paid)}</b></span><span>Balance <b>${inr(balance)}</b></span></div>
+      </div>
+      ${o.payments.length ? html`<div class="list">${o.payments.map(pm => html`
+        <div class="row"><div class="grow"><b>${inr(pm.amount)}</b> <span class="muted">· ${pm.method}</span>
+          <div class="muted small">${fmtDate(pm.date)}${pm.note ? ' · ' + pm.note : ''}</div></div>
+          <button class="icon-btn" data-del-payment="${pm.id}" aria-label="Delete payment">${icon.trash}</button></div>`)}</div>` : ''}
+      <div class="stack">
+        ${o.status === 'Confirmed' ? html`<button class="btn primary block" data-status="Completed">Mark as completed</button>
+          <button class="btn danger block" data-status="Cancelled">Cancel order</button>` : html`<button class="btn block" data-status="Confirmed">Reopen order</button>`}
+      </div>`,
+  });
+  const body = o2 => ({
+    client_name: o2.client_name, client_phone: o2.client_phone, date: o2.date, time: o2.time, duration_min: o2.duration_min,
+    venue: o2.venue, notes: o2.notes, discount: o2.discount,
+    items: o2.items.map(i => ({ service_id: i.service_id, name: i.name, price: i.price, qty: i.qty })),
+  });
+  app.onclick = async e => {
+    if (e.target.closest('[data-edit-order]')) return orderForm({ order: o });
+    if (e.target.closest('[data-add-payment]')) return paymentForm(o);
+    const del = e.target.closest('[data-del-payment]');
+    if (del && confirm('Delete this payment?')) {
+      try { await api('/payments/' + del.dataset.delPayment, { method: 'DELETE' }); toast('Payment deleted'); route(); }
+      catch (error) { toast(errMsg(error), true); }
+    }
+    const st = e.target.closest('[data-status]');
+    if (st) {
+      const status = st.dataset.status;
+      if (status === 'Cancelled' && !confirm('Cancel this order?')) return;
+      try {
+        await api('/orders/' + o.id, { method: 'PUT', body: { ...body(o), status } });
+        toast(status === 'Completed' ? 'Marked completed' : status === 'Cancelled' ? 'Order cancelled' : 'Order reopened');
+        route();
+      } catch (error) {
+        if (error.data?.conflict && confirm(`This overlaps ${error.data.conflict.client_name} at ${fmtTime(error.data.conflict.time)}. Reopen anyway?`)) {
+          await api('/orders/' + o.id, { method: 'PUT', body: { ...body(o), status, allowConflict: true } }).then(() => route()).catch(x => toast(errMsg(x), true));
+        } else if (!error.data?.conflict) toast(errMsg(error), true);
+      }
+    }
+  };
+}
+
+function paymentForm(order) {
+  const balance = order.total - order.paid;
+  openSheet({
+    title: 'Add payment', submit: 'Save payment',
+    body: html`
+      <p class="muted">Balance due: <b>${inr(balance)}</b></p>
+      ${field('Amount (₹)', html`<input id="pm-amount" name="amount" inputmode="decimal" required value="${toRupees(balance)}">`, 'pm-amount')}
+      <div class="grid2">
+        ${field('Method', html`<select id="pm-method" name="method">${['UPI', 'Cash', 'Card', 'Bank transfer'].map(m => html`<option>${m}</option>`)}</select>`, 'pm-method')}
+        ${field('Date', html`<input id="pm-date" type="date" name="date" required value="${todayIST()}">`, 'pm-date')}
+      </div>
+      ${field('Note (optional)', html`<input id="pm-note" name="note" maxlength="200" placeholder="Reference or note">`, 'pm-note')}`,
+    onSubmit: async (form, { close }) => {
+      const amount = toPaise(val(form, 'amount'));
+      if (!(amount > 0)) throw new ApiError('Enter a valid amount.');
+      await api(`/orders/${order.id}/payments`, { method: 'POST', body: { amount, method: val(form, 'method'), date: val(form, 'date'), note: val(form, 'note') } });
+      close(); toast('Payment saved'); route();
+    },
+  });
+}
+
+const DURATIONS = [30, 45, 60, 90, 120, 150, 180, 240, 300, 360, 480];
+async function orderForm({ order, prefill = {} } = {}) {
+  let services = [], clients = [];
+  try { [services, clients] = await Promise.all([loadServices(), loadClients()]); } catch { /* custom items still work */ }
+  const editing = Boolean(order);
+  const o = order ?? { client_name: '', client_phone: '', date: todayIST(), time: '10:00', duration_min: 60, venue: '', notes: '', discount: 0, status: 'Confirmed', items: [], ...prefill };
+  let rows = o.items.map(i => ({ service_id: i.service_id, name: i.name, price: i.price, qty: i.qty, duration: 0 }));
+  let durationTouched = editing;
+  const durations = DURATIONS.includes(o.duration_min) ? DURATIONS : [...DURATIONS, o.duration_min].sort((a, b) => a - b);
+  const active = services.filter(s => s.active);
+  const categories = [...new Set(active.map(s => s.category))];
+
+  const rowsHtml = () => rows.length ? html`${rows.map((r, i) => html`
+    <div class="item-row" data-row="${i}">
+      <div class="field full"><label for="r-name-${i}">Item</label><input id="r-name-${i}" data-f="name" value="${r.name}" maxlength="120" placeholder="Service name"></div>
+      <div class="field"><label for="r-price-${i}">Price (₹)</label><input id="r-price-${i}" data-f="price" inputmode="decimal" value="${toRupees(r.price)}"></div>
+      <div class="field"><label for="r-qty-${i}">Qty</label><input id="r-qty-${i}" data-f="qty" inputmode="numeric" value="${r.qty}"></div>
+      <button type="button" class="icon-btn" data-remove="${i}" aria-label="Remove item">${icon.trash}</button>
+    </div>`)}` : html`<p class="muted small">No services added yet.</p>`;
+
+  const sheet = openSheet({
+    title: editing ? 'Edit order' : 'New order', submit: editing ? 'Save changes' : 'Save order',
+    body: html`
+      <datalist id="client-list">${clients.map(c => html`<option value="${c.name}"></option>`)}</datalist>
+      ${field('Client name', html`<input id="f-name" name="client_name" list="client-list" required maxlength="100" autocomplete="off" value="${o.client_name}">`, 'f-name')}
+      ${field('Phone', html`<input id="f-phone" name="client_phone" type="tel" inputmode="tel" maxlength="30" value="${o.client_phone}">`, 'f-phone')}
+      <div class="grid2">
+        ${field('Date', html`<input id="f-date" type="date" name="date" required value="${o.date}">`, 'f-date')}
+        ${field('Start time', html`<input id="f-time" type="time" name="time" required value="${o.time}">`, 'f-time')}
+      </div>
+      ${field('Duration', html`<select id="f-duration" name="duration_min">${durations.map(d => html`<option value="${d}" ${d === o.duration_min ? raw('selected') : ''}>${durationLabel(d)}</option>`)}</select>`, 'f-duration')}
+      ${field('Venue / address', html`<input id="f-venue" name="venue" maxlength="180" value="${o.venue}">`, 'f-venue')}
+      <div class="field"><span class="lbl">Services</span>
+        <div class="stack" id="rows">${rowsHtml()}</div>
+        <select id="add-service" aria-label="Add a service">
+          <option value="">+ Add a service</option>
+          ${categories.map(c => html`<optgroup label="${c}">${active.filter(s => s.category === c).map(s => html`<option value="${s.id}">${s.name} — ${inr(s.price)}</option>`)}</optgroup>`)}
+          <option value="custom">Custom item…</option>
+        </select></div>
+      ${field('Discount (₹)', html`<input id="f-discount" name="discount" inputmode="decimal" value="${toRupees(o.discount)}">`, 'f-discount')}
+      <div class="total-row card"><span>Total</span><span id="total"></span></div>
+      ${editing ? field('Status', html`<select id="f-status" name="status">${['Confirmed', 'Completed', 'Cancelled'].map(s => html`<option ${s === o.status ? raw('selected') : ''}>${s}</option>`)}</select>`, 'f-status') : ''}
+      ${field('Notes', html`<textarea id="f-notes" name="notes" maxlength="2000">${o.notes}</textarea>`, 'f-notes')}`,
+    onSubmit: async (form, { close, showError }) => {
+      const items = rows.map(r => ({ service_id: r.service_id, name: r.name.trim(), price: r.price, qty: r.qty }));
+      if (!items.length || items.some(i => !i.name || !Number.isFinite(i.price) || !Number.isInteger(i.qty) || i.qty < 1)) {
+        throw new ApiError('Add at least one service with a name, price and quantity.');
+      }
+      const discount = toPaise(val(form, 'discount') || '0');
+      if (!Number.isFinite(discount)) throw new ApiError('Enter a valid discount.');
+      const payload = {
+        client_name: val(form, 'client_name'), client_phone: val(form, 'client_phone'), date: val(form, 'date'), time: val(form, 'time'),
+        duration_min: Number(val(form, 'duration_min')), venue: val(form, 'venue'), notes: val(form, 'notes'), discount, items,
+        ...(editing ? { status: val(form, 'status') } : {}),
+      };
+      const send = extra => editing ? api('/orders/' + order.id, { method: 'PUT', body: { ...payload, ...extra } }) : api('/orders', { method: 'POST', body: { ...payload, ...extra } });
+      let result;
+      try { result = await send({}); }
+      catch (error) {
+        const c = error.data?.conflict;
+        if (!c) throw error;
+        if (!confirm(`This overlaps ${c.client_name} at ${fmtTime(c.time)} (${durationLabel(c.duration_min)}). Save anyway?`)) return;
+        result = await send({ allowConflict: true });
+      }
+      state.clients = null;
+      close(); toast(editing ? 'Order updated' : 'Order saved');
+      if (editing) route(); else go('#/orders/' + result.id);
+    },
+  });
+
+  const { form } = sheet;
+  const totalEl = $('#total', form);
+  const recompute = () => {
+    const sub = rows.reduce((s, r) => s + (Number.isFinite(r.price) ? r.price : 0) * (Number.isInteger(r.qty) ? r.qty : 0), 0);
+    const d = toPaise(val(form, 'discount') || '0');
+    totalEl.textContent = inr(Math.max(0, sub - (Number.isFinite(d) ? d : 0)));
+  };
+  const repaint = () => { $('#rows', form).innerHTML = rowsHtml().s; recompute(); };
+  recompute();
+
+  $('#add-service', form).addEventListener('change', e => {
+    const v = e.target.value;
+    e.target.value = '';
+    if (!v) return;
+    if (v === 'custom') rows.push({ service_id: null, name: '', price: 0, qty: 1, duration: 0 });
+    else {
+      const s = services.find(x => x.id === v);
+      const existing = rows.find(r => r.service_id === v);
+      if (existing) existing.qty += 1;
+      else rows.push({ service_id: s.id, name: s.name, price: s.price, qty: 1, duration: s.duration_min });
+      if (!durationTouched) {
+        const total = rows.reduce((sum, r) => sum + r.duration * (Number.isInteger(r.qty) ? r.qty : 1), 0);
+        if (total >= 5) {
+          const sel = $('#f-duration', form);
+          if (![...sel.options].some(opt => Number(opt.value) === total)) sel.add(new Option(durationLabel(total), total));
+          sel.value = String(total);
+        }
+      }
+    }
+    repaint();
+    if (v === 'custom') $(`#r-name-${rows.length - 1}`, form)?.focus();
+  });
+  $('#f-duration', form).addEventListener('change', () => { durationTouched = true; });
+  form.addEventListener('input', e => {
+    const rowEl = e.target.closest('[data-row]');
+    if (rowEl) {
+      const r = rows[Number(rowEl.dataset.row)];
+      const f = e.target.dataset.f;
+      if (f === 'name') r.name = e.target.value;
+      if (f === 'price') r.price = toPaise(e.target.value);
+      if (f === 'qty') r.qty = Number(e.target.value);
+    }
+    if (e.target.name === 'client_name' && !editing) {
+      const c = clients.find(x => x.name.toLowerCase() === e.target.value.trim().toLowerCase());
+      const phone = $('#f-phone', form);
+      if (c && !phone.value) phone.value = c.phone;
+    }
+    recompute();
+  });
+  form.addEventListener('click', e => {
+    const rm = e.target.closest('[data-remove]');
+    if (rm) { rows.splice(Number(rm.dataset.remove), 1); repaint(); }
+  });
+}
+
+async function viewCalendar(id, query) {
+  const params = new URLSearchParams(query);
+  const today = todayIST();
+  const month = /^20\d{2}-(0[1-9]|1[0-2])$/.test(params.get('m') ?? '') ? params.get('m') : today.slice(0, 7);
+  const selected = params.get('d')?.startsWith(month) ? params.get('d') : (today.startsWith(month) ? today : month + '-01');
+  shell({ title: 'Calendar', nav: 'calendar', fab: selected, body: skeleton(3) });
+  const first = new Date(month + '-01T00:00:00Z');
+  const daysIn = new Date(Date.UTC(first.getUTCFullYear(), first.getUTCMonth() + 1, 0)).getUTCDate();
+  const { orders } = await api(`/orders?from=${month}-01&to=${month}-${String(daysIn).padStart(2, '0')}&limit=200`);
+  if (id !== renderId) return;
+  const live = orders.filter(o => o.status !== 'Cancelled');
+  const counts = {};
+  live.forEach(o => { counts[o.date] = (counts[o.date] ?? 0) + 1; });
+  const shift = n => { const d = new Date(first); d.setUTCMonth(d.getUTCMonth() + n); return d.toISOString().slice(0, 7); };
+  const dayOrders = orders.filter(o => o.date === selected);
+  shell({
+    title: 'Calendar', nav: 'calendar', fab: selected,
+    body: html`
+      <div class="cal-head"><button class="icon-btn" data-go="#/calendar?m=${shift(-1)}" aria-label="Previous month">${icon.back}</button>
+        <h2>${fmtDate(month + '-01', { month: 'long', year: 'numeric' })}</h2>
+        <button class="icon-btn" data-go="#/calendar?m=${shift(1)}" aria-label="Next month">${icon.chev}</button></div>
+      <div class="cal" role="grid">
+        ${['S', 'M', 'T', 'W', 'T', 'F', 'S'].map(d => html`<div class="dow">${d}</div>`)}
+        ${Array.from({ length: first.getUTCDay() }, () => html`<div class="pad"></div>`)}
+        ${Array.from({ length: daysIn }, (_, i) => {
+          const d = `${month}-${String(i + 1).padStart(2, '0')}`;
+          return html`<button class="day ${d === today ? 'today' : ''}" data-go="#/calendar?m=${month}&d=${d}" aria-pressed="${d === selected}" aria-label="${fmtDate(d)}${counts[d] ? ', ' + counts[d] + ' orders' : ''}">${i + 1}<span class="dots">${counts[d] ? '●'.repeat(Math.min(counts[d], 3)) : ''}</span></button>`;
+        })}
+      </div>
+      <div class="section-title"><h2>${dayLabel(selected)}</h2></div>
+      ${dayOrders.length ? html`<div class="stack">${dayOrders.map(o => orderCard(o))}</div>` : html`<div class="empty card"><b>Free day</b><span>No orders on ${fmtDate(selected)}.</span></div>`}`,
+  });
+}
+
+async function viewClients(id, query) {
+  const q = new URLSearchParams(query).get('q') ?? '';
+  shell({ title: 'Clients', nav: 'clients', fab: true, body: html`<input type="search" id="client-search" placeholder="Search clients" value="${q}" aria-label="Search clients"><div id="client-list">${skeleton(4)}</div>` });
+  if (refocus === 'client-search') { const el = $('#client-search'); el.focus(); el.setSelectionRange(el.value.length, el.value.length); refocus = null; }
+  const { clients } = await api('/clients' + (q ? '?q=' + encodeURIComponent(q) : ''));
+  if (id !== renderId) return;
+  $('#client-list').innerHTML = (clients.length ? html`<div class="list">${clients.map(c => html`
+    <a class="item" href="#/clients/${c.id}"><div class="grow"><b>${c.name}</b><div class="muted small">${c.phone || 'No phone'} · ${c.orders} order${c.orders === 1 ? '' : 's'}</div></div>
+      ${c.balance > 0 ? html`<span class="badge due">${inr(c.balance)} due</span>` : ''}</a>`)}</div>`
+    : html`<div class="empty card"><b>${q ? 'No clients match.' : 'No clients yet.'}</b><span>Clients are added automatically when you save an order.</span></div>`).s;
+  let timer;
+  $('#client-search').addEventListener('input', e => {
+    clearTimeout(timer);
+    timer = setTimeout(() => { history.replaceState(null, '', '#/clients' + (e.target.value.trim() ? '?q=' + encodeURIComponent(e.target.value.trim()) : '')); refocus = 'client-search'; route(); }, 350);
+  });
+}
+
+async function viewClient(id, clientId) {
+  shell({ title: 'Client', back: '#/clients', body: skeleton(3) });
+  const [{ clients }, { orders }] = await Promise.all([api('/clients'), api(`/orders?client_id=${clientId}&sort=desc&limit=100`)]);
+  if (id !== renderId) return;
+  const c = clients.find(x => x.id === clientId);
+  if (!c) return go('#/clients');
+  shell({
+    title: c.name, back: '#/clients',
+    action: html`<button class="icon-btn" data-edit-client aria-label="Edit client">${raw('<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg>')}</button>`,
+    body: html`
+      <div class="card stack">
+        <dl class="kv"><dt>Phone</dt><dd>${c.phone || '—'}</dd><dt>Orders</dt><dd>${c.orders}</dd><dt>Balance due</dt><dd>${inr(Math.max(0, c.balance))}</dd></dl>
+        ${c.notes ? html`<p class="muted">${c.notes}</p>` : ''}
+        <div class="actions">${c.phone ? html`<a class="btn small" href="tel:${c.phone}">${icon.phone} Call</a>
+          <a class="btn small" target="_blank" rel="noopener" href="https://wa.me/${phoneDigits(c.phone)}">${icon.chat} WhatsApp</a>` : ''}
+          <button class="btn small primary" data-new-order="">${icon.plus} New order</button></div>
+      </div>
+      <div class="section-title"><h2>History</h2></div>
+      ${orders.length ? html`<div class="stack">${orders.map(o => orderCard(o, { showDate: true }))}</div>` : html`<div class="empty card"><b>No orders yet</b></div>`}`,
+  });
+  app.onclick = e => {
+    if (e.target.closest('[data-new-order]')) { e.stopPropagation(); orderForm({ prefill: { client_name: c.name, client_phone: c.phone } }); return; }
+    if (!e.target.closest('[data-edit-client]')) return;
+    openSheet({
+      title: 'Edit client',
+      body: html`${field('Name', html`<input id="c-name" name="name" required maxlength="100" value="${c.name}">`, 'c-name')}
+        ${field('Phone', html`<input id="c-phone" name="phone" type="tel" maxlength="30" value="${c.phone}">`, 'c-phone')}
+        ${field('Notes', html`<textarea id="c-notes" name="notes" maxlength="2000">${c.notes}</textarea>`, 'c-notes')}`,
+      onSubmit: async (form, { close }) => {
+        await api('/clients/' + c.id, { method: 'PUT', body: { name: val(form, 'name'), phone: val(form, 'phone'), notes: val(form, 'notes') } });
+        state.clients = null; close(); toast('Client saved'); route();
+      },
+    });
+  };
+}
+
+let installPrompt;
+addEventListener('beforeinstallprompt', e => { e.preventDefault(); installPrompt = e; });
+
+function viewMore() {
+  const u = state.user;
+  const link = (href, ic, label, sub) => html`<a class="item" href="${href}">${ic}<div class="grow"><b>${label}</b>${sub ? html`<div class="muted small">${sub}</div>` : ''}</div>${chevEnd}</a>`;
+  shell({
+    title: 'More', nav: 'more',
+    body: html`
+      <div class="card"><b>${u.name || 'Your account'}</b><div class="muted">${u.business_name || ''}</div><div class="muted small">${u.email}</div></div>
+      <div class="list">
+        ${link('#/catalog', icon.tag, 'Services & prices', 'Your catalog')}
+        ${link('#/reports', icon.chart, 'Reports', 'Earnings by month')}
+        ${link('#/profile', icon.user, 'Profile & settings')}
+        ${u.is_admin ? link('#/admin', icon.shield, 'Manage users', 'Add or disable MUA accounts') : ''}
+        <a class="item" href="/api/export" download>${icon.download}<div class="grow"><b>Export orders</b><div class="muted small">Download as CSV (Excel)</div></div></a>
+        ${installPrompt ? html`<button class="item" data-install>${icon.install}<div class="grow"><b>Install app</b><div class="muted small">Add to your home screen</div></div></button>` : ''}
+        <button class="item" data-logout>${icon.logout}<div class="grow"><b>Sign out</b></div></button>
+      </div>
+      <p class="muted small right">iPhone: tap Share → “Add to Home Screen” to install.</p>`,
+  });
+  app.onclick = async e => {
+    if (e.target.closest('[data-install]')) { installPrompt.prompt(); installPrompt = null; route(); }
+    if (e.target.closest('[data-logout]')) await logout();
+  };
+}
+
+async function viewCatalog(id) {
+  shell({ title: 'Services', back: '#/more', body: skeleton(3) });
+  const services = await loadServices(true);
+  if (id !== renderId) return;
+  const cats = [...new Set(services.map(s => s.category))];
+  shell({
+    title: 'Services', back: '#/more',
+    action: html`<button class="btn small primary" data-service="">${icon.plus} Add</button>`,
+    body: services.length ? html`${cats.map(c => html`<div class="day-head">${c}</div><div class="list">${services.filter(s => s.category === c).map(s => html`
+      <button class="item" data-service="${s.id}"><div class="grow"><b>${s.name}</b> ${s.active ? '' : html`<span class="badge Cancelled">Hidden</span>`}
+        <div class="muted small">${durationLabel(s.duration_min)}</div></div><b>${inr(s.price)}</b></button>`)}</div>`)}`
+      : html`<div class="empty card"><b>Add the services you offer</b><span>Bridal makeup, party makeup, hairstyling… with prices, so orders take seconds.</span><button class="btn primary" data-service="">${icon.plus} Add a service</button></div>`,
+  });
+  app.onclick = e => {
+    const el = e.target.closest('[data-service]');
+    if (!el) return;
+    const s = services.find(x => x.id === el.dataset.service);
+    openSheet({
+      title: s ? 'Edit service' : 'New service',
+      body: html`
+        <datalist id="cat-list">${cats.map(c => html`<option value="${c}"></option>`)}</datalist>
+        ${field('Name', html`<input id="s-name" name="name" required maxlength="120" value="${s?.name ?? ''}">`, 's-name')}
+        ${field('Category', html`<input id="s-cat" name="category" list="cat-list" maxlength="60" placeholder="e.g. Bridal" value="${s?.category ?? ''}">`, 's-cat')}
+        <div class="grid2">
+          ${field('Price (₹)', html`<input id="s-price" name="price" inputmode="decimal" required value="${s ? toRupees(s.price) : ''}">`, 's-price')}
+          ${field('Duration (min)', html`<input id="s-dur" name="duration_min" inputmode="numeric" required value="${s?.duration_min ?? 60}">`, 's-dur')}
+        </div>
+        ${field('Details', html`<textarea id="s-details" name="details" maxlength="2000">${s?.details ?? ''}</textarea>`, 's-details')}
+        ${s ? html`<label class="row"><input type="checkbox" name="active" ${s.active ? raw('checked') : ''}> Show in new orders</label>` : ''}`,
+      onSubmit: async (form, { close }) => {
+        const price = toPaise(val(form, 'price'));
+        if (!Number.isFinite(price)) throw new ApiError('Enter a valid price.');
+        const body = { name: val(form, 'name'), category: val(form, 'category'), price, duration_min: Number(val(form, 'duration_min')), details: val(form, 'details'), ...(s ? { active: form.elements.active.checked } : {}) };
+        await api(s ? '/services/' + s.id : '/services', { method: s ? 'PUT' : 'POST', body });
+        state.services = null; close(); toast('Service saved'); route();
+      },
+    });
+  };
+}
+
+async function viewReports(id, query) {
+  const month = new URLSearchParams(query).get('m') || todayIST().slice(0, 7);
+  shell({ title: 'Reports', back: '#/more', body: skeleton(3) });
+  const s = await api('/summary?month=' + month);
+  if (id !== renderId) return;
+  shell({
+    title: 'Reports', back: '#/more',
+    body: html`
+      <div class="field"><label for="r-month">Month</label><input id="r-month" type="month" value="${month}" max="2099-12" min="2000-01"></div>
+      <section class="stats">
+        <div class="stat"><span>Orders</span><b>${s.stats.orders}</b></div>
+        <div class="stat"><span>Received</span><b>${inr(s.stats.received)}</b></div>
+        <div class="stat due"><span>Balance due</span><b>${inr(s.stats.due)}</b></div>
+      </section>
+      <div class="card row between"><span>Order value this month</span><b>${inr(s.stats.revenue)}</b></div>
+      <div class="section-title"><h2>Top services</h2></div>
+      ${s.top.length ? html`<div class="list">${s.top.map(t => html`<div class="row between"><span>${t.name} <span class="muted">× ${t.count}</span></span><b>${inr(t.revenue)}</b></div>`)}</div>`
+        : html`<div class="empty card"><b>No orders in this month</b></div>`}
+      <p class="muted small">“Received” counts payments dated in the month. “Order value” counts orders scheduled in the month, excluding cancelled ones.</p>`,
+  });
+  $('#r-month').addEventListener('change', e => { if (e.target.value) go('#/reports?m=' + e.target.value); });
+}
+
+function viewProfile() {
+  const u = state.user;
+  shell({
+    title: 'Profile', back: '#/more',
+    body: html`<form class="stack" id="profile-form" novalidate>
+      ${field('Your name', html`<input id="p-name" name="name" maxlength="100" value="${u.name}">`, 'p-name')}
+      ${field('Business name', html`<input id="p-biz" name="business_name" maxlength="120" value="${u.business_name}">`, 'p-biz')}
+      ${field('Phone', html`<input id="p-phone" name="phone" type="tel" maxlength="30" value="${u.phone}">`, 'p-phone')}
+      ${field('Travel buffer between orders (minutes)', html`<input id="p-buf" name="buffer_min" inputmode="numeric" value="${u.buffer_min}">`, 'p-buf')}
+      <p class="muted small">Used to warn you when two orders are too close together.</p>
+      <div class="error hidden" id="p-error" role="alert"></div>
+      <button class="btn primary block" type="submit">Save</button>
+      <button class="btn block" type="button" data-change-password>${icon.lock} Change password</button></form>`,
+  });
+  $('#profile-form').addEventListener('submit', async e => {
+    e.preventDefault();
+    const f = e.target;
+    try {
+      const { user } = await api('/me', { method: 'POST', body: { name: val(f, 'name'), business_name: val(f, 'business_name'), phone: val(f, 'phone'), buffer_min: Number(val(f, 'buffer_min')) } });
+      state.user = user; toast('Profile saved'); $('#p-error').classList.add('hidden');
+    } catch (error) { const el = $('#p-error'); el.textContent = errMsg(error); el.classList.remove('hidden'); }
+  });
+  app.onclick = e => { if (e.target.closest('[data-change-password]')) passwordSheet(); };
+}
+
+function passwordSheet() {
+  openSheet({
+    title: 'Change password',
+    body: html`${field('Current password', html`<input id="pw-cur" name="current" type="password" autocomplete="current-password" required>`, 'pw-cur')}
+      ${field('New password (8+ characters)', html`<input id="pw-new" name="next" type="password" autocomplete="new-password" minlength="8" required>`, 'pw-new')}
+      ${field('Repeat new password', html`<input id="pw-rep" name="repeat" type="password" autocomplete="new-password" required>`, 'pw-rep')}`,
+    onSubmit: async (form, { close }) => {
+      if (val(form, 'next') !== form.elements.repeat.value.trim()) throw new ApiError('The new passwords do not match.');
+      await api('/auth/password', { method: 'POST', body: { current: form.elements.current.value, next: form.elements.next.value } });
+      close(); toast('Password changed');
+    },
+  });
+}
+
+async function viewAdmin(id) {
+  shell({ title: 'Manage users', back: '#/more', body: skeleton(3) });
+  const { users } = await api('/admin/users');
+  if (id !== renderId) return;
+  shell({
+    title: 'Manage users', back: '#/more',
+    action: html`<button class="btn small primary" data-new-user>${icon.plus} Add</button>`,
+    body: html`<div class="list">${users.map(u => html`
+      <div class="stack"><div class="row"><div class="grow"><b>${u.name || u.email}</b> ${u.is_admin ? html`<span class="badge">Admin</span>` : ''} ${u.active ? '' : html`<span class="badge Cancelled">Disabled</span>`}
+        <div class="muted small">${u.email} · ${u.orders} order${u.orders === 1 ? '' : 's'}</div>${u.business_name ? html`<div class="muted small">${u.business_name}</div>` : ''}</div></div>
+        <div class="actions"><button class="btn small" data-reset="${u.id}" data-email="${u.email}">Reset password</button>
+        ${u.id === state.user.id ? '' : html`<button class="btn small ${u.active ? 'danger' : ''}" data-active="${u.id}" data-to="${!u.active}">${u.active ? 'Disable' : 'Enable'}</button>`}</div></div>`)}</div>
+      <p class="muted small">Share the temporary password with the MUA yourself. They must change it when they first sign in.</p>`,
+  });
+  const showCreds = (email, pw, title) => openSheet({
+    title, cancel: 'Done',
+    body: html`<p>Send these sign-in details to <b>${email}</b>:</p><div class="copybox">${pw}</div>
+      <p class="muted small">Sign in at ${location.origin} — shown only once. They will be asked to choose a new password.</p>
+      <a class="btn block" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(`Your Order Management login:\n${location.origin}\nEmail: ${email}\nTemporary password: ${pw}\n(You will be asked to set a new password.)`)}">${icon.chat} Share via WhatsApp</a>`,
+  });
+  app.onclick = async e => {
+    if (e.target.closest('[data-new-user]')) {
+      openSheet({
+        title: 'Add MUA account', submit: 'Create account',
+        body: html`${field('Email (their sign-in)', html`<input id="u-email" name="email" type="email" required autocapitalize="off" maxlength="200">`, 'u-email')}
+          ${field('Name', html`<input id="u-name" name="name" maxlength="100">`, 'u-name')}
+          ${field('Business name', html`<input id="u-biz" name="business_name" maxlength="120">`, 'u-biz')}`,
+        onSubmit: async (form, { close }) => {
+          const r = await api('/admin/users', { method: 'POST', body: { email: val(form, 'email'), name: val(form, 'name'), business_name: val(form, 'business_name') } });
+          close(); showCreds(r.user.email, r.tempPassword, 'Account created'); route();
+        },
+      });
+    }
+    const reset = e.target.closest('[data-reset]');
+    if (reset && confirm('Reset this password? They will be signed out.')) {
+      try { const r = await api(`/admin/${reset.dataset.reset}/reset`, { method: 'POST', body: {} }); showCreds(reset.dataset.email, r.tempPassword, 'Password reset'); }
+      catch (error) { toast(errMsg(error), true); }
+    }
+    const act = e.target.closest('[data-active]');
+    if (act && (act.dataset.to === 'true' || confirm('Disable this account? They will be signed out.'))) {
+      try { await api(`/admin/${act.dataset.active}/active`, { method: 'POST', body: { active: act.dataset.to === 'true' } }); route(); }
+      catch (error) { toast(errMsg(error), true); }
+    }
+  };
+}
+
+// ---------- auth screens ----------
+function viewLogin(message = '') {
+  state.user = null; state.services = null; state.clients = null;
+  app.onclick = null;
+  app.innerHTML = html`
+    <main class="auth"><img class="logo" src="/icons/icon-192.png" alt="" width="72" height="72">
+      <div><h1>Welcome back</h1><p class="muted">Sign in to manage your orders.</p></div>
+      <form class="stack" id="login-form" novalidate>
+        ${message ? html`<div class="notice">${message}</div>` : ''}
+        ${field('Email', html`<input id="l-email" name="email" type="email" autocomplete="username" inputmode="email" autocapitalize="off" required>`, 'l-email')}
+        ${field('Password', html`<input id="l-pass" name="password" type="password" autocomplete="current-password" required>`, 'l-pass')}
+        <div class="error hidden" id="l-error" role="alert"></div>
+        <button class="btn primary block" type="submit">Sign in</button>
+      </form>
+      <p class="muted small">Accounts are created by your administrator. Forgot your password? Ask them to reset it.</p></main>`.s;
+  $('#login-form').addEventListener('submit', async e => {
+    e.preventDefault();
+    const f = e.target, btn = $('button', f), err = $('#l-error');
+    btn.disabled = true; err.classList.add('hidden');
+    try {
+      const { user } = await api('/auth/login', { method: 'POST', body: { email: val(f, 'email'), password: f.elements.password.value } });
+      state.user = user;
+      user.must_change_password ? viewForcePassword() : route();
+    } catch (error) { err.textContent = errMsg(error); err.classList.remove('hidden'); btn.disabled = false; }
+  });
+}
+
+function viewForcePassword() {
+  app.onclick = null;
+  app.innerHTML = html`
+    <main class="auth"><div><h1>Set a new password</h1><p class="muted">Your account uses a temporary password. Choose your own to continue.</p></div>
+      <form class="stack" id="pw-form" novalidate>
+        ${field('Temporary password', html`<input id="f-cur" name="current" type="password" autocomplete="current-password" required>`, 'f-cur')}
+        ${field('New password (8+ characters)', html`<input id="f-new" name="next" type="password" autocomplete="new-password" minlength="8" required>`, 'f-new')}
+        ${field('Repeat new password', html`<input id="f-rep" name="repeat" type="password" autocomplete="new-password" required>`, 'f-rep')}
+        <div class="error hidden" id="pw-error" role="alert"></div>
+        <button class="btn primary block" type="submit">Save and continue</button>
+        <button class="btn block" type="button" id="pw-out">Sign out</button></form></main>`.s;
+  $('#pw-out').addEventListener('click', logout);
+  $('#pw-form').addEventListener('submit', async e => {
+    e.preventDefault();
+    const f = e.target, err = $('#pw-error');
+    try {
+      if (f.elements.next.value !== f.elements.repeat.value) throw new ApiError('The new passwords do not match.');
+      await api('/auth/password', { method: 'POST', body: { current: f.elements.current.value, next: f.elements.next.value } });
+      state.user = (await api('/me')).user;
+      go('#/today');
+    } catch (error) { err.textContent = errMsg(error); err.classList.remove('hidden'); }
+  });
+}
+
+async function logout() {
+  try { await api('/auth/logout', { method: 'POST', body: {} }); } catch { /* already signed out */ }
+  navigator.serviceWorker?.controller?.postMessage('clear-api-cache');
+  history.replaceState(null, '', '#/');
+  viewLogin();
+}
+hooks.onUnauthorized = () => { if (state.user) { navigator.serviceWorker?.controller?.postMessage('clear-api-cache'); viewLogin('Your session ended. Please sign in again.'); } };
+hooks.onPasswordChange = () => viewForcePassword();
+
+// ---------- router ----------
+async function route() {
+  const id = ++renderId;
+  $('#sheet-root').innerHTML = ''; document.body.style.overflow = '';
+  app.onclick = null;
+  if (!state.user) {
+    try { state.user = (await api('/me')).user; }
+    catch (error) { if (error.status === 401) return viewLogin(); if (error.status !== 403) return fail(error); }
+    if (!state.user) return;
+  }
+  if (state.user.must_change_password) return viewForcePassword();
+  const [, path = 'today', arg] = location.hash.replace(/^#\/?/, '/').split('?')[0].split('/');
+  const query = location.hash.split('?')[1] ?? '';
+  try {
+    if (path === 'today' || path === '') await viewToday(id);
+    else if (path === 'orders' && arg) await viewOrder(id, arg);
+    else if (path === 'orders') await viewOrders(id, query);
+    else if (path === 'calendar') await viewCalendar(id, query);
+    else if (path === 'clients' && arg) await viewClient(id, arg);
+    else if (path === 'clients') await viewClients(id, query);
+    else if (path === 'more') viewMore();
+    else if (path === 'catalog') await viewCatalog(id);
+    else if (path === 'reports') await viewReports(id, query);
+    else if (path === 'profile') viewProfile();
+    else if (path === 'admin' && state.user.is_admin) await viewAdmin(id);
+    else go('#/today');
+  } catch (error) { if (id === renderId && error.status !== 401 && error.data?.code !== 'PASSWORD_CHANGE_REQUIRED') fail(error); }
+}
+function fail(error) {
+  shell({ title: 'Something went wrong', nav: 'today', body: html`<div class="empty card"><b>${errMsg(error)}</b><button class="btn primary" data-retry>Try again</button></div>` });
+}
+
+// ---------- global events ----------
+document.addEventListener('click', e => {
+  if (e.target.closest('[data-retry]')) return route();
+  const back = e.target.closest('[data-back]');
+  if (back) return go(back.dataset.back);
+  const nu = e.target.closest('[data-new-order]');
+  if (nu) { const d = nu.dataset.newOrder; return orderForm({ prefill: d ? { date: d } : {} }); }
+  const target = e.target.closest('[data-go]');
+  if (target && !e.target.closest('a, button:not([data-go])')) go(target.dataset.go);
+  const flt = e.target.closest('[data-filter]');
+  if (flt) go('#/orders?f=' + flt.dataset.filter);
+});
+document.addEventListener('keydown', e => {
+  if (e.key === 'Enter' && e.target.matches?.('[data-go][role=link]')) go(e.target.dataset.go);
+});
+addEventListener('hashchange', route);
+addEventListener('online', () => route());
+addEventListener('offline', () => route());
+let hiddenAt = 0;
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) hiddenAt = Date.now();
+  else if (state.user && Date.now() - hiddenAt > 120_000 && !$('#sheet-root').firstChild && !['more', 'profile'].includes(location.hash.split('/')[1])) route();
+});
+
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
+route();
