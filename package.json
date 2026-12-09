@@ -1,0 +1,20 @@
+{
+  "name": "order-management",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Mobile-first order management for makeup artists",
+  "engines": { "node": ">=20" },
+  "scripts": {
+    "dev": "node --watch src/local.js",
+    "start": "node src/local.js",
+    "migrate": "node scripts/migrate.js",
+    "create-admin": "node scripts/create-admin.js",
+    "icons": "node scripts/make-icons.js",
+    "test": "node --test"
+  },
+  "dependencies": {
+    "@electric-sql/pglite": "^0.3.0",
+    "pg": "^8.13.0"
+  }
+}
