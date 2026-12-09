@@ -19,7 +19,27 @@ const chunk = (type, data) => {
   return Buffer.concat([len, body, sum]);
 };
 
-// Rose gradient background with a white "order card" mark. `pad` shrinks the mark for maskable icons.
+// Rose gradient background with a white calendar and a tick. `pad` shrinks the mark for maskable icons.
+// Drawn in unit coordinates (0..1 across the mark) and supersampled 3x3 for smooth edges.
+const BODY = [255, 255, 255], HEAD = [107, 15, 58], TICK = [190, 24, 93];
+const inBox = (x, y, x0, y0, x1, y1, r) => {
+  const dx = Math.max(Math.abs(x - (x0 + x1) / 2) - ((x1 - x0) / 2 - r), 0);
+  const dy = Math.max(Math.abs(y - (y0 + y1) / 2) - ((y1 - y0) / 2 - r), 0);
+  return dx * dx + dy * dy <= r * r;
+};
+const nearSegment = (x, y, [ax, ay], [bx, by], w) => {
+  const vx = bx - ax, vy = by - ay;
+  const t = Math.max(0, Math.min(1, ((x - ax) * vx + (y - ay) * vy) / (vx * vx + vy * vy)));
+  return Math.hypot(x - (ax + t * vx), y - (ay + t * vy)) <= w / 2;
+};
+// Returns the colour of the mark at a point, or null when the point is background.
+function mark(x, y) {
+  if (inBox(x, y, 0.33, 0.14, 0.39, 0.34, 0.03) || inBox(x, y, 0.61, 0.14, 0.67, 0.34, 0.03)) return BODY; // binder rings
+  if (!inBox(x, y, 0.16, 0.22, 0.84, 0.84, 0.08)) return null;
+  if (nearSegment(x, y, [0.33, 0.57], [0.45, 0.69], 0.075) || nearSegment(x, y, [0.45, 0.69], [0.68, 0.45], 0.075)) return TICK;
+  return y < 0.40 ? HEAD : BODY;
+}
+
 function icon(size, { pad = 0, rounded = true } = {}) {
   const px = Buffer.alloc(size * (size * 4 + 1));
   const c = size / 2, radius = size * 0.22;
@@ -28,23 +48,20 @@ function icon(size, { pad = 0, rounded = true } = {}) {
     const dx = Math.max(Math.abs(x - c) - (c - radius), 0), dy = Math.max(Math.abs(y - c) - (c - radius), 0);
     return dx * dx + dy * dy <= radius * radius;
   };
-  const s = size * (0.5 - pad), r2 = size * 0.06;
-  const card = (x, y) => {
-    const dx = Math.max(Math.abs(x - c) - (s * 0.72 - r2), 0), dy = Math.max(Math.abs(y - c) - (s - r2), 0);
-    return dx * dx + dy * dy <= r2 * r2;
-  };
+  const span = size * (1 - 2 * pad), origin = size * pad;
   for (let y = 0; y < size; y++) {
     const row = y * (size * 4 + 1);
     px[row] = 0;
     for (let x = 0; x < size; x++) {
       const t = (x + y) / (2 * size);
-      let rgba = inRound(x, y) ? [Math.round(190 - 40 * t), Math.round(24 + 0 * t), Math.round(93 - 10 * t), 255] : [0, 0, 0, 0];
-      if (rgba[3] && card(x, y)) {
-        rgba = [255, 255, 255, 255];
-        const lineY = (y - (c - s)) / (2 * s), lineX = (x - (c - s * 0.72)) / (s * 1.44);
-        const stripe = [0.25, 0.45, 0.65].some(p => Math.abs(lineY - p) < 0.035) && lineX > 0.15 && lineX < (lineY > 0.6 ? 0.55 : 0.85);
-        if (stripe) rgba = [157, 23, 77, 255];
+      const bg = inRound(x, y) ? [Math.round(190 - 40 * t), 24, Math.round(93 - 10 * t)] : null;
+      let r = 0, g = 0, bl = 0, hits = 0;
+      for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) {
+        const hit = mark((x + (i + 0.5) / 3 - origin) / span, (y + (j + 0.5) / 3 - origin) / span);
+        if (hit) { r += hit[0]; g += hit[1]; bl += hit[2]; hits++; }
       }
+      let rgba = bg ? [...bg, 255] : [0, 0, 0, 0];
+      if (bg && hits) rgba = [0, 1, 2].map(k => Math.round(([r, g, bl][k] + bg[k] * (9 - hits)) / 9)).concat(255);
       px.set(rgba, row + 1 + x * 4);
     }
   }

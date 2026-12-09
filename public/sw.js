@@ -1,7 +1,7 @@
 // Offline support: app shell is cached; API reads fall back to the last saved copy.
 // Writes are never queued or cached. The API cache is wiped on sign-out so data never leaks between users.
 // Bump SHELL when the shell file list changes; edits to existing files arrive on the next visit.
-const SHELL = 'shell-v8';
+const SHELL = 'shell-v9';
 const DATA = 'data-v1';
 const FILES = ['/', '/index.html', '/style.css', '/js/main.js', '/js/util.js', '/js/messages.js', '/manifest.webmanifest', '/icons/icon-192.png'];
 
