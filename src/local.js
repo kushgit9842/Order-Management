@@ -3,6 +3,9 @@ import { hashPassword } from './auth.js';
 import { migrate, openDb } from './db.js';
 import { createNodeServer } from './server.js';
 
+// Optional: a `.env` file in the project folder (ignored by Git) can hold DATABASE_URL.
+try { process.loadEnvFile('.env'); } catch { /* no .env file, use the embedded database */ }
+
 const port = Number(process.env.PORT ?? 4173);
 const url = process.env.DATABASE_URL?.trim();
 const dataDir = process.env.LOCAL_DB_DIR ?? '.data/pglite';
