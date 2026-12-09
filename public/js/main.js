@@ -203,6 +203,14 @@ function collectRow(c) {
     ${c.phone ? html`<a class="icon-btn wa" target="_blank" rel="noopener" aria-label="Remind ${c.name} on WhatsApp" href="${waLink(c.phone, balanceMessage(c, state.user))}">${icon.chat}</a>` : ''}</div>`;
 }
 
+function tomorrowCard(list) {
+  if (!list.length) return '';
+  return html`<section class="stack"><div class="section-title"><h2>Tomorrow</h2><span class="muted small">${list.length} ${list.length === 1 ? 'client' : 'clients'}</span></div>
+    <div class="list">${list.map(o => html`<div class="row"><a class="grow plain" href="#/orders/${o.id}"><b>${o.client_name}</b>
+      <div class="muted small">${fmtTime(o.time)}${o.venue ? ' · ' + o.venue : ''}</div></a>
+      ${o.client_phone ? html`<a class="btn small" target="_blank" rel="noopener" href="${waLink(o.client_phone, reminderMessage(o, state.user))}">${icon.chat} Remind</a>` : html`<span class="muted small">No phone</span>`}</div>`)}</div></section>`;
+}
+
 function collectCard(owed) {
   if (!owed.clients.length) return '';
   return html`<section class="stack"><div class="section-title"><h2>To collect</h2><a href="#/collect">See all</a></div>
@@ -258,6 +266,7 @@ async function viewToday(id) {
       <section class="stack"><div class="section-title"><h2>Today</h2></div>
         ${n ? html`<div class="rows">${s.todayOrders.map(o => orderCard(o))}</div>` : html`<div class="empty"><b>Nothing booked today</b><span>Enjoy the day, or add a booking.</span><button class="btn primary" data-new-order="">${icon.plus} Add an order</button></div>`}</section>
       ${more ? html`<section class="stack"><div class="section-title"><h2>Coming up</h2><a href="#/orders">All orders</a></div>${groupedOrders(s.upcoming)}</section>` : ''}
+      ${tomorrowCard(s.tomorrow)}
       ${collectCard(s.owed)}
       <section class="stack"><div class="section-title"><h2>${monthName}</h2><a href="#/reports">Details</a></div>
         <div class="strip"><div class="cell"><span>Orders</span><b>${s.stats.orders}</b></div>

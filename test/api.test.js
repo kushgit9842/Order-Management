@@ -200,3 +200,12 @@ test('money to collect groups balances per client and stays private', async () =
   assert.equal((await a.call('GET', '/api/summary')).data.owed.total, 1600000);
   assert.deepEqual((await b.call('GET', '/api/collect')).data.clients, []);
 });
+
+test('summary lists tomorrow\'s confirmed orders for reminders', async () => {
+  const mua = await readyUser('tomorrow@test.dev');
+  const t = new Date(Date.now() + 86_400_000 + 5.5 * 3_600_000).toISOString().slice(0, 10);
+  await mua.call('POST', '/api/orders', order({ date: t, client_name: 'Next Day' }));
+  await mua.call('POST', '/api/orders', order({ date: t, time: '16:00', client_name: 'Cancelled One', status: 'Cancelled' }));
+  const res = await mua.call('GET', '/api/summary');
+  assert.deepEqual(res.data.tomorrow.map(o => o.client_name), ['Next Day']);
+});
