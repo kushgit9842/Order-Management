@@ -56,7 +56,6 @@ const uuid = value => {
   if (!UUID.test(value ?? '')) throw new HttpError('Not found.', 404);
   return value;
 };
-const minutes = t => Number(t.slice(0, 2)) * 60 + Number(t.slice(3));
 const normEmail = value => {
   const email = (typeof value === 'string' ? value : '').trim().toLowerCase();
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 200) throw new HttpError('Enter a valid email address.');
@@ -71,8 +70,7 @@ const checkPassword = value => {
 
 const publicUser = u => ({
   id: u.id, email: u.email, name: u.name, business_name: u.business_name, phone: u.phone,
-  is_admin: u.is_admin, must_change_password: u.must_change_password, buffer_min: u.buffer_min,
-  upi_id: u.upi_id, monthly_goal: u.monthly_goal,
+  is_admin: u.is_admin, must_change_password: u.must_change_password, upi_id: u.upi_id,
 });
 
 export function createApp(db) {
@@ -132,7 +130,8 @@ export function createApp(db) {
     const clientName = text(body, 'client_name', 100, true);
     const clientPhone = text(body, 'client_phone', 30);
     const d = date(body.date);
-    const t0 = time(body.time);
+    // Orders are booked by day; the time of day is optional and defaults to morning.
+    const t0 = body.time === undefined ? '09:00' : time(body.time);
     const duration = int(body.duration_min ?? 60, 5, 1440, 'Choose a valid duration.');
     const venue = text(body, 'venue', 180);
     const notes = text(body, 'notes', 2000);
@@ -166,19 +165,6 @@ export function createApp(db) {
         if (item.service_id) {
           const owned = await t.query('SELECT 1 FROM services WHERE id=$1 AND owner_id=$2', [item.service_id, user.id]);
           if (!owned.rows[0]) item.service_id = null;
-        }
-      }
-      if (status === 'Confirmed' && body.allowConflict !== true) {
-        const { rows } = await t.query(
-          `SELECT id, client_name, time, duration_min FROM orders
-           WHERE owner_id=$1 AND date=$2 AND status='Confirmed' AND id <> $3`,
-          [user.id, d, existingId ?? '00000000-0000-0000-0000-000000000000']);
-        const start = minutes(t0), end = start + duration, buffer = user.buffer_min;
-        const clash = rows.find(o => start < minutes(o.time) + o.duration_min + buffer && minutes(o.time) < end + buffer);
-        if (clash) {
-          throw new HttpError('This overlaps another order.', 409, {
-            conflict: { client_name: clash.client_name, time: clash.time, duration_min: clash.duration_min },
-          });
         }
       }
       const clientId = await findOrCreateClient(t, user, clientName, clientPhone);
@@ -316,7 +302,7 @@ export function createApp(db) {
     const paidBy = pick(paid.rows), bookedBy = pick(booked.rows);
     const trend = months.map(m => ({ month: m, received: paidBy[m] ?? 0, booked: bookedBy[m] ?? 0 }));
     return {
-      trend, goal: user.monthly_goal, orderCount: count.rows[0].n,
+      trend, orderCount: count.rows[0].n,
       today, month, todayOrders: todayRows.rows, upcoming: upcoming.rows, dues: dues.rows,
       stats: { ...stats.rows[0], received: received.rows[0].received }, top: top.rows, owed,
     };
@@ -435,12 +421,10 @@ export function createApp(db) {
       const name = text(body, 'name', 100);
       const business = text(body, 'business_name', 120);
       const phone = text(body, 'phone', 30);
-      const buffer = int(body.buffer_min ?? 30, 0, 240, 'Travel buffer must be 0 to 240 minutes.');
       const upi = text(body, 'upi_id', 80);
       if (upi && !/^[\w.-]{2,}@[\w.-]{2,}$/.test(upi)) throw new HttpError('Enter a valid UPI ID, like name@bank.');
-      const goal = money(body.monthly_goal ?? 0, true);
-      const { rows } = await db.query('UPDATE users SET name=$1,business_name=$2,phone=$3,buffer_min=$4,upi_id=$5,monthly_goal=$6 WHERE id=$7 RETURNING *',
-        [name, business, phone, buffer, upi, goal, user.id]);
+      const { rows } = await db.query('UPDATE users SET name=$1,business_name=$2,phone=$3,upi_id=$4 WHERE id=$5 RETURNING *',
+        [name, business, phone, upi, user.id]);
       return json({ user: publicUser(rows[0]) });
     }
     if (method === 'POST' && resource === 'orders' && !id) return json(await saveOrder(user, body), 201);

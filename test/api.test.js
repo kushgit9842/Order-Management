@@ -101,7 +101,7 @@ test('each user only sees their own data', async () => {
   assert.equal((await a2.call('GET', '/api/orders')).data.orders.length, 1);
 });
 
-test('orders, schedule conflicts and payments', async () => {
+test('orders and payments', async () => {
   const admin = await loginAs('admin@test.dev', 'adminpass1');
   const created = await admin.call('POST', '/api/admin/users', { email: 'flow@test.dev' });
   const first = await loginAs('flow@test.dev', created.data.tempPassword);
@@ -110,12 +110,13 @@ test('orders, schedule conflicts and payments', async () => {
 
   const o1 = await u.call('POST', '/api/orders', order());
   assert.equal(o1.status, 201);
-  // Overlaps 10:00-12:00 (+30 min buffer): 12:15 clashes, 12:30 does not.
-  const clash = await u.call('POST', '/api/orders', order({ client_name: 'Zoya', time: '12:15' }));
-  assert.equal(clash.status, 409);
-  assert.equal(clash.data.conflict.client_name, 'Aisha');
-  assert.equal((await u.call('POST', '/api/orders', order({ client_name: 'Zoya', time: '12:15', allowConflict: true }))).status, 201);
-  assert.equal((await u.call('POST', '/api/orders', order({ client_name: 'Mira', time: '16:00' }))).status, 201);
+  // Orders are booked by day: several on the same day are fine, and time is optional.
+  assert.equal((await u.call('POST', '/api/orders', order({ client_name: 'Zoya', time: '12:15' }))).status, 201);
+  const noTime = { ...order({ client_name: 'Mira' }) };
+  delete noTime.time; delete noTime.duration_min;
+  const mira = await u.call('POST', '/api/orders', noTime);
+  assert.equal(mira.status, 201);
+  assert.equal((await u.call('GET', '/api/orders/' + mira.data.id)).data.time, '09:00');
 
   const id = o1.data.id;
   assert.equal((await u.call('POST', `/api/orders/${id}/payments`, { amount: 400000, method: 'UPI', date: '2030-05-01' })).status, 201);
@@ -174,15 +175,14 @@ async function readyUser(email) {
   return loginAs(email, 'password1');
 }
 
-test('profile saves UPI id and goal, and rejects a malformed UPI id', async () => {
+test('profile saves the UPI id and rejects a malformed one', async () => {
   const mua = await readyUser('upi@test.dev');
-  const profile = { name: 'U', business_name: 'U Studio', phone: '', buffer_min: 30 };
-  const bad = await mua.call('POST', '/api/me', { ...profile, upi_id: 'not a upi', monthly_goal: 0 });
+  const profile = { name: 'U', business_name: 'U Studio', phone: '' };
+  const bad = await mua.call('POST', '/api/me', { ...profile, upi_id: 'not a upi' });
   assert.equal(bad.status, 400);
-  const ok = await mua.call('POST', '/api/me', { ...profile, upi_id: 'u.studio@okbank', monthly_goal: 5000000 });
+  const ok = await mua.call('POST', '/api/me', { ...profile, upi_id: 'u.studio@okbank' });
   assert.equal(ok.status, 200);
   assert.equal(ok.data.user.upi_id, 'u.studio@okbank');
-  assert.equal((await mua.call('GET', '/api/me')).data.user.monthly_goal, 5000000);
 });
 
 test('money to collect groups balances per client and stays private', async () => {
@@ -201,12 +201,10 @@ test('money to collect groups balances per client and stays private', async () =
   assert.deepEqual((await b.call('GET', '/api/collect')).data.clients, []);
 });
 
-test('summary returns a six-month earnings trend and the goal', async () => {
+test('summary returns a six-month earnings trend', async () => {
   const mua = await readyUser('trend@test.dev');
-  await mua.call('POST', '/api/me', { name: 'T', business_name: '', phone: '', buffer_min: 30, upi_id: '', monthly_goal: 2000000 });
   const res = (await mua.call('GET', '/api/summary')).data;
   assert.equal(res.trend.length, 6);
-  assert.equal(res.goal, 2000000);
   assert.equal(res.trend[5].month, res.today.slice(0, 7));
   assert.ok(res.trend.every(t => t.received === 0));
 });

@@ -1,7 +1,7 @@
 import { balanceMessage, confirmationMessage } from './messages.js';
 import {
-  $, $$, ApiError, addDays, api, dayLabel, durationLabel, endTime, esc, fmtDate, fmtTime, hooks, html, inr,
-  fromMin, nowIST, phoneDigits, raw, toMin, toPaise, toRupees, todayIST,
+  $, $$, ApiError, addDays, api, dayLabel, esc, fmtDate, hooks, html, inr,
+  phoneDigits, raw, toPaise, toRupees, todayIST,
 } from './util.js';
 
 const app = $('#app');
@@ -158,7 +158,7 @@ const payBadge = o => o.status === 'Cancelled' ? html`<span class="st cancelled"
 const orderCard = o => html`
   <div class="order ${o.status === 'Cancelled' ? 'cancelled' : ''}" data-go="#/orders/${o.id}" role="link" tabindex="0">
     <div class="dbadge"><b>${Number(o.date.slice(8))}</b><span>${fmtDate(o.date, { month: 'short' }).toUpperCase()}</span></div>
-    <div class="grow"><div class="who">${o.client_name}</div><div class="meta">${fmtTime(o.time)} · ${o.items_summary || o.venue || 'No services'}</div></div>
+    <div class="grow"><div class="who">${o.client_name}</div><div class="meta">${o.items_summary || o.venue || 'No services'}</div></div>
     <div class="amt"><b>${inr(o.total)}</b>${payBadge(o)}</div>
   </div>`;
 
@@ -184,33 +184,6 @@ const greeting = () => {
 // ---------- next-up card ----------
 const waLink = (phone, text) => `https://wa.me/${phoneDigits(phone)}?text=${encodeURIComponent(text)}`;
 const mapsLink = venue => `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(venue)}`;
-
-function nextUp(s) {
-  const now = toMin(nowIST());
-  const live = s.todayOrders.filter(o => o.status === 'Confirmed');
-  const current = live.find(o => toMin(o.time) <= now && now < toMin(o.time) + o.duration_min);
-  const o = current ?? live.find(x => toMin(x.time) > now) ?? s.upcoming.find(x => x.date > s.today);
-  if (!o) return '';
-  const today = o.date === s.today;
-  const wait = toMin(o.time) - now;
-  const buffer = state.user.buffer_min;
-  let headline;
-  if (current) headline = 'Happening now';
-  else if (today) headline = wait < 60 ? `In ${wait} min` : `In ${Math.floor(wait / 60)} hr${wait % 60 ? ' ' + (wait % 60) + ' min' : ''}`;
-  else headline = dayLabel(o.date);
-  const leave = !current && today && o.venue && wait > buffer ? fromMin(toMin(o.time) - buffer) : '';
-  const hi = 'Hi ' + o.client_name + ', I am on my way. See you soon!';
-  return html`<section class="nextup">
-    <div class="nu-top"><span class="nu-label">${current ? 'Now' : 'Next up'}</span><b class="nu-when">${headline}</b></div>
-    <a class="nu-who" href="#/orders/${o.id}">${o.client_name}</a>
-    <div class="nu-meta">${fmtTime(o.time)} – ${fmtTime(endTime(o.time, o.duration_min))}${o.venue ? ' · ' + o.venue : ''}</div>
-    ${leave ? html`<div class="nu-leave">Leave by <b>${fmtTime(leave)}</b> to arrive on time</div>` : ''}
-    <div class="quick">
-      ${o.client_phone ? html`<a href="tel:${o.client_phone}">${icon.phone}Call</a><a target="_blank" rel="noopener" href="${waLink(o.client_phone, hi)}">${icon.chat}On my way</a>` : ''}
-      ${o.venue ? html`<a target="_blank" rel="noopener" href="${mapsLink(o.venue)}">${icon.pin}Directions</a>` : ''}
-      ${today && toMin(o.time) <= now ? html`<button data-done="${o.id}">Mark done</button>` : ''}
-    </div></section>`;
-}
 
 const daysSince = ymd => Math.round((Date.parse(todayIST() + 'T00:00:00Z') - Date.parse(ymd + 'T00:00:00Z')) / 86_400_000);
 const since = oldest => { const d = daysSince(oldest); return d > 0 ? `${d} ${d === 1 ? 'day' : 'days'} overdue` : d === 0 ? 'Due today' : 'Upcoming booking'; };
@@ -251,7 +224,6 @@ function setupCard(s, services) {
 function moneyCard(s, monthName) {
   const thisM = s.trend[s.trend.length - 1], lastM = s.trend[s.trend.length - 2];
   const delta = lastM.received > 0 ? Math.round((thisM.received - lastM.received) / lastM.received * 100) : null;
-  const goalPct = s.goal > 0 ? Math.min(100, Math.round(thisM.received / s.goal * 100)) : 0;
   const peak = Math.max(1, ...s.trend.map(t => t.received));
   const lastName = fmtDate(lastM.month + '-01', { month: 'long' });
   return html`<section class="stack"><div class="section-title"><h2>My money</h2><a href="#/reports">Details</a></div>
@@ -259,10 +231,6 @@ function moneyCard(s, monthName) {
       <div><div class="muted small">Received in ${monthName}</div>
         <div class="money-big">${inr(thisM.received)}</div>
         ${delta === null ? '' : html`<div class="small ${delta >= 0 ? 'up' : 'down'}">${delta >= 0 ? '▲' : '▼'} ${Math.abs(delta)}% vs ${lastName}</div>`}</div>
-      ${s.goal > 0 ? html`<div class="stack tight"><div class="row between small"><span>${goalPct}% of your ${inr(s.goal)} goal</span>
-          <span class="muted">${thisM.received >= s.goal ? 'Goal reached' : inr(s.goal - thisM.received) + ' to go'}</span></div>
-          <div class="bar" role="progressbar" aria-valuenow="${goalPct}" aria-valuemin="0" aria-valuemax="100"><i data-w="${goalPct}"></i></div></div>`
-        : html`<a class="small" href="#/profile"><b>Set a monthly goal</b> to track your progress</a>`}
       <div class="strip"><div class="cell"><span>Orders</span><b>${s.stats.orders}</b></div>
         <div class="cell"><span>Booked</span><b>${inr(s.stats.revenue)}</b></div>
         <div class="cell due"><span>To collect</span><b>${inr(s.owed.total)}</b></div></div>
@@ -284,15 +252,6 @@ function collectCard(owed) {
   return html`<section class="stack"><div class="section-title"><h2>To collect</h2></div>
     <div class="card collect-total"><span class="muted">Pending from ${owed.clients.length} ${owed.clients.length === 1 ? 'client' : 'clients'}</span><b class="serif">${inr(owed.total)}</b></div>
     <div class="list">${owed.clients.slice(0, 3).map(collectRow)}</div></section>`;
-}
-
-async function markDone(orderId) {
-  const o = await api('/orders/' + orderId);
-  await api('/orders/' + orderId, { method: 'PUT', body: {
-    client_name: o.client_name, client_phone: o.client_phone, date: o.date, time: o.time, duration_min: o.duration_min,
-    venue: o.venue, notes: o.notes, discount: o.discount, status: 'Completed', allowConflict: true,
-    items: o.items.map(i => ({ service_id: i.service_id, name: i.name, price: i.price, qty: i.qty })),
-  } });
 }
 
 // ---------- screens ----------
@@ -324,7 +283,6 @@ async function viewToday(id, query = '') {
     body: html`
       <section class="greet"><div class="date">${fmtDate(s.today, { weekday: 'long', day: 'numeric', month: 'long' })}</div>
         <h2>${greeting()}${first ? ', ' + first : ''}</h2><p>${line}</p></section>
-      ${nextUp(s)}
       ${setupCard(s, services)}
       <section class="stack"><div class="head-row"><h2>Order summary</h2>${periodSelect(s)}</div>${summaryCards(s)}</section>
       <div class="cols">
@@ -336,12 +294,7 @@ async function viewToday(id, query = '') {
   $('#period')?.addEventListener('change', e => go('#/today?m=' + e.target.value));
   app.onclick = async e => {
     if (e.target.closest('[data-install]') && installPrompt) { installPrompt.prompt(); installPrompt = null; return; }
-    if (e.target.closest('[data-hide-setup]')) { try { localStorage.setItem('setup-hidden', '1'); } catch { /* private mode */ } return route(); }
-    const done = e.target.closest('[data-done]');
-    if (!done) return;
-    done.disabled = true;
-    try { await markDone(done.dataset.done); toast('Marked as completed'); route(); }
-    catch (error) { toast(errMsg(error), true); done.disabled = false; }
+    if (e.target.closest('[data-hide-setup]')) { try { localStorage.setItem('setup-hidden', '1'); } catch { /* private mode */ } route(); }
   };
 }
 
@@ -465,7 +418,6 @@ async function viewOrder(id, orderId) {
     body: html`
       <section>
         <div class="when-big">${fmtDate(o.date, { weekday: 'long', day: 'numeric', month: 'long' })}</div>
-        <div class="muted">${fmtTime(o.time)} – ${fmtTime(endTime(o.time, o.duration_min))} · ${durationLabel(o.duration_min)}</div>
         <div class="status-line"><span class="badge ${o.status}">${o.status}</span>${payBadge(o)}</div>
       </section>
       ${o.client_phone || o.venue ? html`<div class="quick">
@@ -495,7 +447,7 @@ async function viewOrder(id, orderId) {
       </div>`,
   });
   const body = o2 => ({
-    client_name: o2.client_name, client_phone: o2.client_phone, date: o2.date, time: o2.time, duration_min: o2.duration_min,
+    client_name: o2.client_name, client_phone: o2.client_phone, date: o2.date,
     venue: o2.venue, notes: o2.notes, discount: o2.discount,
     items: o2.items.map(i => ({ service_id: i.service_id, name: i.name, price: i.price, qty: i.qty })),
   });
@@ -515,11 +467,7 @@ async function viewOrder(id, orderId) {
         await api('/orders/' + o.id, { method: 'PUT', body: { ...body(o), status } });
         toast(status === 'Completed' ? 'Marked completed' : status === 'Cancelled' ? 'Order cancelled' : 'Order reopened');
         route();
-      } catch (error) {
-        if (error.data?.conflict && confirm(`This overlaps ${error.data.conflict.client_name} at ${fmtTime(error.data.conflict.time)}. Reopen anyway?`)) {
-          await api('/orders/' + o.id, { method: 'PUT', body: { ...body(o), status, allowConflict: true } }).then(() => route()).catch(x => toast(errMsg(x), true));
-        } else if (!error.data?.conflict) toast(errMsg(error), true);
-      }
+      } catch (error) { toast(errMsg(error), true); }
     }
   };
 }
@@ -556,15 +504,12 @@ function offerConfirmation(o, id) {
   });
 }
 
-const DURATIONS = [30, 45, 60, 90, 120, 150, 180, 240, 300, 360, 480];
 async function orderForm({ order, prefill = {} } = {}) {
   let services = [], clients = [];
   try { [services, clients] = await Promise.all([loadServices(), loadClients()]); } catch { /* custom items still work */ }
   const editing = Boolean(order);
-  const o = order ?? { client_name: '', client_phone: '', date: todayIST(), time: '10:00', duration_min: 60, venue: '', notes: '', discount: 0, status: 'Confirmed', items: [], ...prefill };
-  let rows = o.items.map(i => ({ service_id: i.service_id, name: i.name, price: i.price, qty: i.qty, duration: 0 }));
-  let durationTouched = editing;
-  const durations = DURATIONS.includes(o.duration_min) ? DURATIONS : [...DURATIONS, o.duration_min].sort((a, b) => a - b);
+  const o = order ?? { client_name: '', client_phone: '', date: todayIST(), venue: '', notes: '', discount: 0, status: 'Confirmed', items: [], ...prefill };
+  let rows = o.items.map(i => ({ service_id: i.service_id, name: i.name, price: i.price, qty: i.qty }));
   const active = services.filter(s => s.active);
   const categories = [...new Set(active.map(s => s.category))];
 
@@ -582,11 +527,7 @@ async function orderForm({ order, prefill = {} } = {}) {
       <datalist id="client-list">${clients.map(c => html`<option value="${c.name}"></option>`)}</datalist>
       ${field('Client name', html`<input id="f-name" name="client_name" list="client-list" required maxlength="100" autocomplete="off" value="${o.client_name}">`, 'f-name')}
       ${field('Phone', html`<input id="f-phone" name="client_phone" type="tel" inputmode="tel" maxlength="30" value="${o.client_phone}">`, 'f-phone')}
-      <div class="grid2">
-        ${field('Date', html`<input id="f-date" type="date" name="date" required value="${o.date}">`, 'f-date')}
-        ${field('Start time', html`<input id="f-time" type="time" name="time" required value="${o.time}">`, 'f-time')}
-      </div>
-      ${field('Duration', html`<select id="f-duration" name="duration_min">${durations.map(d => html`<option value="${d}" ${d === o.duration_min ? raw('selected') : ''}>${durationLabel(d)}</option>`)}</select>`, 'f-duration')}
+      ${field('Date', html`<input id="f-date" type="date" name="date" required value="${o.date}">`, 'f-date')}
       ${field('Venue / address', html`<input id="f-venue" name="venue" maxlength="180" value="${o.venue}">`, 'f-venue')}
       <div class="field"><span class="lbl">Services</span>
         <div class="stack" id="rows">${rowsHtml()}</div>
@@ -609,19 +550,11 @@ async function orderForm({ order, prefill = {} } = {}) {
       const discount = toPaise(val(form, 'discount') || '0');
       if (!Number.isFinite(discount)) throw new ApiError('Enter a valid discount.');
       const payload = {
-        client_name: val(form, 'client_name'), client_phone: val(form, 'client_phone'), date: val(form, 'date'), time: val(form, 'time'),
-        duration_min: Number(val(form, 'duration_min')), venue: val(form, 'venue'), notes: val(form, 'notes'), discount, items,
+        client_name: val(form, 'client_name'), client_phone: val(form, 'client_phone'), date: val(form, 'date'),
+        venue: val(form, 'venue'), notes: val(form, 'notes'), discount, items,
         ...(editing ? { status: val(form, 'status') } : {}),
       };
-      const send = extra => editing ? api('/orders/' + order.id, { method: 'PUT', body: { ...payload, ...extra } }) : api('/orders', { method: 'POST', body: { ...payload, ...extra } });
-      let result;
-      try { result = await send({}); }
-      catch (error) {
-        const c = error.data?.conflict;
-        if (!c) throw error;
-        if (!confirm(`This overlaps ${c.client_name} at ${fmtTime(c.time)} (${durationLabel(c.duration_min)}). Save anyway?`)) return;
-        result = await send({ allowConflict: true });
-      }
+      const result = await (editing ? api('/orders/' + order.id, { method: 'PUT', body: payload }) : api('/orders', { method: 'POST', body: payload }));
       state.clients = null;
       let paid = 0;
       if (!editing) {
@@ -653,25 +586,16 @@ async function orderForm({ order, prefill = {} } = {}) {
     const v = e.target.value;
     e.target.value = '';
     if (!v) return;
-    if (v === 'custom') rows.push({ service_id: null, name: '', price: 0, qty: 1, duration: 0 });
+    if (v === 'custom') rows.push({ service_id: null, name: '', price: 0, qty: 1 });
     else {
       const s = services.find(x => x.id === v);
       const existing = rows.find(r => r.service_id === v);
       if (existing) existing.qty += 1;
-      else rows.push({ service_id: s.id, name: s.name, price: s.price, qty: 1, duration: s.duration_min });
-      if (!durationTouched) {
-        const total = rows.reduce((sum, r) => sum + r.duration * (Number.isInteger(r.qty) ? r.qty : 1), 0);
-        if (total >= 5) {
-          const sel = $('#f-duration', form);
-          if (![...sel.options].some(opt => Number(opt.value) === total)) sel.add(new Option(durationLabel(total), total));
-          sel.value = String(total);
-        }
-      }
+      else rows.push({ service_id: s.id, name: s.name, price: s.price, qty: 1 });
     }
     repaint();
     if (v === 'custom') $(`#r-name-${rows.length - 1}`, form)?.focus();
   });
-  $('#f-duration', form).addEventListener('change', () => { durationTouched = true; });
   form.addEventListener('input', e => {
     const rowEl = e.target.closest('[data-row]');
     if (rowEl) {
@@ -732,7 +656,7 @@ async function viewCatalog(id) {
     body: html`<div class="page-head"><div><h2>Catalog</h2><p>Manage the items and prices available for orders.</p></div>
       <button class="btn primary" data-service="">${icon.plus} Add item</button></div>${services.length ? html`${cats.map(c => html`<h3 class="cat-title">${c}</h3><div class="svc-grid">${services.filter(s => s.category === c).map(s => html`
       <div class="svc"><h3>${s.name}${s.active ? '' : html` <span class="badge Cancelled">Hidden</span>`}</h3>
-        <div class="price">${inr(s.price)}</div><div class="muted small">${durationLabel(s.duration_min)}</div>
+        <div class="price">${inr(s.price)}</div>
         <button class="btn small" data-service="${s.id}">Edit item</button></div>`)}</div>`)}`
       : html`<div class="empty"><b>Add the services you offer</b><span>Bridal makeup, party makeup, hairstyling… with prices, so orders take seconds.</span><button class="btn primary" data-service="">${icon.plus} Add a service</button></div>`}`,
   });
@@ -746,16 +670,13 @@ async function viewCatalog(id) {
         <datalist id="cat-list">${cats.map(c => html`<option value="${c}"></option>`)}</datalist>
         ${field('Name', html`<input id="s-name" name="name" required maxlength="120" value="${s?.name ?? ''}">`, 's-name')}
         ${field('Category', html`<input id="s-cat" name="category" list="cat-list" maxlength="60" placeholder="e.g. Bridal" value="${s?.category ?? ''}">`, 's-cat')}
-        <div class="grid2">
-          ${field('Price (₹)', html`<input id="s-price" name="price" inputmode="decimal" required value="${s ? toRupees(s.price) : ''}">`, 's-price')}
-          ${field('Duration (min)', html`<input id="s-dur" name="duration_min" inputmode="numeric" required value="${s?.duration_min ?? 60}">`, 's-dur')}
-        </div>
+        ${field('Price (₹)', html`<input id="s-price" name="price" inputmode="decimal" required value="${s ? toRupees(s.price) : ''}">`, 's-price')}
         ${field('Details', html`<textarea id="s-details" name="details" maxlength="2000">${s?.details ?? ''}</textarea>`, 's-details')}
         ${s ? html`<label class="row"><input type="checkbox" name="active" ${s.active ? raw('checked') : ''}> Show in new orders</label>` : ''}`,
       onSubmit: async (form, { close }) => {
         const price = toPaise(val(form, 'price'));
         if (!Number.isFinite(price)) throw new ApiError('Enter a valid price.');
-        const body = { name: val(form, 'name'), category: val(form, 'category'), price, duration_min: Number(val(form, 'duration_min')), details: val(form, 'details'), ...(s ? { active: form.elements.active.checked } : {}) };
+        const body = { name: val(form, 'name'), category: val(form, 'category'), price, details: val(form, 'details'), ...(s ? { active: form.elements.active.checked } : {}) };
         await api(s ? '/services/' + s.id : '/services', { method: s ? 'PUT' : 'POST', body });
         state.services = null; close(); toast('Service saved'); route();
       },
@@ -776,7 +697,11 @@ async function viewReports(id, query) {
     body: html`
       <div class="page-head"><div><h2>Reports</h2><p>How your business is doing, month by month.</p></div>
         <a class="btn" href="/api/export" download>${icon.download} Export all orders</a></div>
-      <div class="field narrow"><label for="r-month">Month</label><input id="r-month" type="month" value="${month}" max="2099-12" min="2000-01"></div>
+      <div class="field narrow"><label for="r-month">Period</label><select id="r-month">
+        <option value="all" ${month === 'all' ? raw('selected') : ''}>All time</option>
+        ${[...s.trend].reverse().map(t => html`<option value="${t.month}" ${t.month === month ? raw('selected') : ''}>${t.month === s.today.slice(0, 7) ? 'This month' : fmtDate(t.month + '-01', { month: 'long', year: 'numeric' })}</option>`)}
+        ${month !== 'all' && !s.trend.some(t => t.month === month) ? html`<option value="${month}" selected>${fmtDate(month + '-01', { month: 'long', year: 'numeric' })}</option>` : ''}
+      </select></div>
       <div class="stats">${[
         [icon.orders, '', 'Orders', s.stats.orders], [icon.tag, '', 'Booked value', inr(s.stats.revenue)],
         [icon.chart, '', 'Average order', inr(avg)], [icon.download, 'ok', 'Received', inr(s.stats.received)],
@@ -789,7 +714,7 @@ async function viewReports(id, query) {
               <div class="bar thin"><i data-w="${Math.round(t.booked / peak * 100)}"></i></div>
               <div class="bar thin rec"><i data-w="${Math.round(t.received / peak * 100)}"></i></div>
               <div class="muted small">Booked ${inr(t.booked)}</div></div>`)}</div></section>
-        <section class="panel"><h2 class="panel-title always">Top services in ${fmtDate(month + '-01', { month: 'long' })}</h2>
+        <section class="panel"><h2 class="panel-title always">Top services${month === 'all' ? ', all time' : ' in ' + fmtDate(month + '-01', { month: 'long' })}</h2>
           ${s.top.length ? html`<div class="trend-2">${s.top.map(t => html`
             <div><div class="row between"><span>${t.name} <span class="muted">× ${t.count}</span></span><b>${inr(t.revenue)}</b></div>
               <div class="bar thin"><i data-w="${Math.round(t.revenue / topPeak * 100)}"></i></div></div>`)}</div>`
@@ -809,9 +734,6 @@ function viewProfile() {
       ${field('Business name', html`<input id="p-biz" name="business_name" maxlength="120" value="${u.business_name}">`, 'p-biz')}
       ${field('Phone', html`<input id="p-phone" name="phone" type="tel" maxlength="30" value="${u.phone}">`, 'p-phone')}
       ${field('UPI ID (shown in your WhatsApp messages)', html`<input id="p-upi" name="upi_id" maxlength="80" autocapitalize="none" placeholder="yourname@bank" value="${u.upi_id}">`, 'p-upi')}
-      ${field('Monthly earnings goal (₹, optional)', html`<input id="p-goal" name="monthly_goal" inputmode="decimal" value="${u.monthly_goal ? toRupees(u.monthly_goal) : ''}">`, 'p-goal')}
-      ${field('Travel buffer between orders (minutes)', html`<input id="p-buf" name="buffer_min" inputmode="numeric" value="${u.buffer_min}">`, 'p-buf')}
-      <p class="muted small">Used to warn you when two orders are too close together.</p>
       <div class="error hidden" id="p-error" role="alert"></div>
       <button class="btn primary block" type="submit">Save</button>
       <button class="btn block" type="button" data-change-password>${icon.lock} Change password</button></form>`,
@@ -820,7 +742,7 @@ function viewProfile() {
     e.preventDefault();
     const f = e.target;
     try {
-      const { user } = await api('/me', { method: 'POST', body: { name: val(f, 'name'), business_name: val(f, 'business_name'), phone: val(f, 'phone'), buffer_min: Number(val(f, 'buffer_min')), upi_id: val(f, 'upi_id'), monthly_goal: toPaise(val(f, 'monthly_goal') || '0') } });
+      const { user } = await api('/me', { method: 'POST', body: { name: val(f, 'name'), business_name: val(f, 'business_name'), phone: val(f, 'phone'), upi_id: val(f, 'upi_id') } });
       state.user = user; toast('Profile saved'); $('#p-error').classList.add('hidden');
     } catch (error) { const el = $('#p-error'); el.textContent = errMsg(error); el.classList.remove('hidden'); }
   });
