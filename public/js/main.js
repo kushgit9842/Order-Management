@@ -364,6 +364,16 @@ async function viewToday(id, query = '') {
 }
 
 const VIEWS = [['all', 'All orders'], ['upcoming', 'Upcoming'], ['past', 'Past'], ['due', 'Unpaid'], ['Confirmed', 'Confirmed'], ['Completed', 'Completed'], ['Cancelled', 'Cancelled']];
+const QUICK = [['today', 'Today'], ['week', 'Next 7 days'], ['month', 'This month']];
+const quickRange = (k, today) => {
+  if (k === 'today') return { from: today, to: today };
+  if (k === 'week') return { from: today, to: addDays(today, 6) };
+  if (k === 'month') {
+    const [y, mo] = today.split('-').map(Number);
+    return { from: `${y}-${String(mo).padStart(2, '0')}-01`, to: `${y}-${String(mo).padStart(2, '0')}-${String(new Date(y, mo, 0).getDate()).padStart(2, '0')}` };
+  }
+  return { from: '', to: '' };
+};
 const YMD = /^20\d{2}-\d{2}-\d{2}$/;
 async function viewOrders(id, query) {
   const params = new URLSearchParams(query);
@@ -399,9 +409,13 @@ async function viewOrders(id, query) {
         <input type="search" id="order-search" placeholder="Search name, phone or venue" value="${q}" aria-label="Search orders" enterkeyhint="search">
         <select id="order-view" aria-label="Show">${VIEWS.map(([k, label]) => html`<option value="${k}" ${k === view ? raw('selected') : ''}>${label}</option>`)}</select>
       </div>
+      <div class="chips" role="group" aria-label="Quick dates">
+        ${QUICK.map(([k, label]) => html`<button type="button" class="chip" data-quick="${k}">${label}</button>`)}
+        ${from || to ? raw('<button type="button" class="chip clear" data-quick="clear">Clear dates</button>') : ''}
+      </div>
       <div class="range">
-        <label for="d-from"><span>From</span><input id="d-from" type="date" value="${from}"></label>
-        <label for="d-to"><span>To</span><input id="d-to" type="date" value="${to}"></label>
+        <label class="dbox" for="d-from"><span>From</span><input id="d-from" type="date" value="${from}" max="${to}" class="${from ? 'has' : ''}"><em>Any date</em></label>
+        <label class="dbox" for="d-to"><span>To</span><input id="d-to" type="date" value="${to}" min="${from}" class="${to ? 'has' : ''}"><em>Any date</em></label>
       </div>
       <div class="muted small" id="order-count">Loading…</div>
       <div id="order-list">${skeleton(3)}</div></section>
@@ -440,8 +454,13 @@ async function viewOrders(id, query) {
     });
   });
   $('#order-view').addEventListener('change', e => go(link({ f: e.target.value })));
-  $('#d-from').addEventListener('change', e => go(link({ from: e.target.value })));
-  $('#d-to').addEventListener('change', e => go(link({ to: e.target.value })));
+  // Keep the two dates in order: moving one past the other pulls the other along.
+  $('#d-from').addEventListener('change', e => { const v = e.target.value; go(link({ from: v, to: v && to && v > to ? v : to })); });
+  $('#d-to').addEventListener('change', e => { const v = e.target.value; go(link({ to: v, from: v && from && v < from ? v : from })); });
+  $('.chips').addEventListener('click', e => {
+    const k = e.target.closest('[data-quick]')?.dataset.quick;
+    if (k) go(link({ ...quickRange(k, today), q: '' }));
+  });
   let timer;
   $('#order-search').addEventListener('input', e => {
     clearTimeout(timer);
