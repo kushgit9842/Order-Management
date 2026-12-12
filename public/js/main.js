@@ -717,9 +717,9 @@ async function orderForm({ order, prefill = {} } = {}) {
   const paintServices = () => {
     const q = (svcQ?.value ?? '').trim().toLowerCase();
     const hits = active.filter(s => !q || s.name.toLowerCase().includes(q) || s.category.toLowerCase().includes(q));
-    svcList.innerHTML = html`${hits.map(s => html`<button type="button" class="svc" data-add="${s.id}"><span>${s.name}</span><b>${inr(s.price)}</b></button>`)}
+    svcList.innerHTML = html`${hits.map(s => html`<button type="button" class="pick" data-add="${s.id}"><span>${s.name}</span><b>${inr(s.price)}</b></button>`)}
       ${q && !hits.length ? html`<p class="muted small svc-none">No service matches “${q}”.</p>` : ''}
-      <button type="button" class="svc custom" data-add="custom"><span>+ Custom item</span><b>Type name and price</b></button>`.s;
+      <button type="button" class="pick custom" data-add="custom"><span>+ Custom item</span><b>Type name and price</b></button>`.s;
   };
   paintServices();
   svcQ?.addEventListener('input', paintServices);
@@ -809,11 +809,19 @@ async function viewCatalog(id) {
     title: 'Catalog', nav: 'catalog',
     action: html`<button class="btn small primary" data-service="">${icon.plus} Add</button>`,
     body: html`<div class="page-head"><div><h2>Catalog</h2><p>Manage the items and prices available for orders.</p></div>
-      <button class="btn primary" data-service="">${icon.plus} Add item</button></div>${services.length ? html`${cats.map(c => html`<h3 class="cat-title">${c}</h3><div class="svc-grid">${services.filter(s => s.category === c).map(s => html`
-      <div class="svc"><h3>${s.name}${s.active ? '' : html` <span class="badge Cancelled">Hidden</span>`}</h3>
-        <div class="price">${inr(s.price)}</div>
-        <button class="btn small" data-service="${s.id}">Edit item</button></div>`)}</div>`)}`
+      <button class="btn primary" data-service="">${icon.plus} Add item</button></div>${services.length > 6 ? html`<input type="search" id="cat-q" class="cat-q" placeholder="Search ${services.length} services" aria-label="Search services" autocomplete="off" enterkeyhint="search">` : ''}
+      ${services.length ? html`<div id="cat-groups">${cats.map(c => html`<section class="cat-group"><h3 class="cat-title">${c}</h3><div class="crows">${services.filter(s => s.category === c).map(s => html`
+      <button type="button" class="crow" data-service="${s.id}" data-q="${(s.name + ' ' + s.category).toLowerCase()}" aria-label="Edit ${s.name}">
+        <span class="cname">${s.name}${s.active ? '' : html` <span class="badge Cancelled">Hidden</span>`}</span>
+        <b>${inr(s.price)}</b>${chevEnd}</button>`)}</div></section>`)}<p class="muted small hidden" id="cat-none">No service matches your search.</p></div>`
       : html`<div class="empty"><b>Add the services you offer</b><span>Bridal makeup, party makeup, hairstyling… with prices, so orders take seconds.</span><button class="btn primary" data-service="">${icon.plus} Add a service</button></div>`}`,
+  });
+  $('#cat-q')?.addEventListener('input', e => {
+    const q = e.target.value.trim().toLowerCase();
+    let shown = 0;
+    $$('.crow').forEach(r => { const hit = !q || r.dataset.q.includes(q); r.hidden = !hit; if (hit) shown++; });
+    $$('.cat-group').forEach(g => { g.hidden = !$$('.crow', g).some(r => !r.hidden); });
+    $('#cat-none')?.classList.toggle('hidden', shown > 0);
   });
   app.onclick = e => {
     const el = e.target.closest('[data-service]');
