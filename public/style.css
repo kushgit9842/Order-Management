@@ -390,3 +390,17 @@ html.busy #progress { opacity: 1; }
 a, button, select, input, label, [data-go] { touch-action: manipulation; }
 .btn:active, .icon-btn:active { transform: scale(.97); }
 .btn, .icon-btn, .order, .row.collect { transition: transform .08s, background-color .12s; }
+
+/* Form errors sit under the field; the service picker is a searchable tap list */
+.field.invalid > input, .field.invalid > select, .field.invalid .svc-list { border-color: var(--bad); }
+.field.invalid > .lbl, .field.invalid > label { color: var(--bad); }
+.field-err { color: var(--bad); font-size: .88rem; font-weight: 600; }
+.svc-pick { display: grid; gap: 8px; }
+.svc-list { display: grid; max-height: 232px; overflow-y: auto; overscroll-behavior: contain; border: 1px solid var(--line-d); border-radius: 12px; background: var(--surface); }
+.svc { display: flex; justify-content: space-between; align-items: center; gap: 12px; width: 100%; min-height: 52px; padding: 8px 14px; border: 0; border-bottom: 1px solid var(--line); background: transparent; text-align: left; cursor: pointer; }
+.svc:last-child { border-bottom: 0; }
+.svc:active { background: var(--accent-soft, #f3e6e9); }
+.svc span { font-weight: 600; min-width: 0; }
+.svc b { color: var(--accent); flex: none; font-size: .9rem; }
+.svc.custom span, .svc.custom b { color: var(--muted); font-weight: 600; }
+.svc-none { padding: 10px 14px; margin: 0; }

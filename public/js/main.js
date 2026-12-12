@@ -118,7 +118,11 @@ function openSheet({ title, body, submit = 'Save', onSubmit, onMount, cancel = '
   const close = () => { root.innerHTML = ''; document.body.style.overflow = ''; document.removeEventListener('keydown', onKey); };
   const onKey = e => { if (e.key === 'Escape') close(); };
   document.addEventListener('keydown', onKey);
-  const showError = message => { const el = $('#sheet-error'); el.textContent = message; el.classList.toggle('hidden', !message); };
+  const showError = message => {
+    const el = $('#sheet-error'); el.textContent = message; el.classList.toggle('hidden', !message);
+    if (message) el.scrollIntoView({ block: 'center', behavior: 'smooth' });
+  };
+  form.addEventListener('input', () => { if (!$('#sheet-error').classList.contains('hidden')) showError(''); });
   root.querySelectorAll('[data-sheet-close]').forEach(el => el.addEventListener('click', e => {
     if (el.classList.contains('backdrop') && e.target !== el) return;
     close();
@@ -603,6 +607,20 @@ function offerConfirmation(o, id) {
   });
 }
 
+// Marks a form field as wrong, with a short message right under it.
+function flag(el, message) {
+  const field = el.closest('.field') ?? el;
+  field.classList.add('invalid');
+  let note = $('.field-err', field);
+  if (!note) { note = document.createElement('div'); note.className = 'field-err'; note.setAttribute('role', 'alert'); field.append(note); }
+  note.textContent = message;
+}
+function unflag(field) {
+  if (!field?.classList.contains('invalid')) return;
+  field.classList.remove('invalid');
+  $('.field-err', field)?.remove();
+}
+
 async function orderForm({ order, prefill = {} } = {}) {
   let services = [], clients = [];
   try { [services, clients] = await Promise.all([loadServices(), loadClients()]); } catch { /* custom items still work */ }
@@ -610,8 +628,7 @@ async function orderForm({ order, prefill = {} } = {}) {
   const o = order ?? { client_name: '', client_phone: '', date: todayIST(), venue: '', notes: '', discount: 0, status: 'Confirmed', items: [], ...prefill };
   let rows = o.items.map(i => ({ service_id: i.service_id, name: i.name, price: i.price, qty: i.qty }));
   const active = services.filter(s => s.active);
-  const categories = [...new Set(active.map(s => s.category))];
-
+  
   const rowsHtml = () => rows.length ? html`${rows.map((r, i) => html`
     <div class="item-row" data-row="${i}">
       <div class="field full"><label for="r-name-${i}">Item</label><input id="r-name-${i}" data-f="name" value="${r.name}" maxlength="120" placeholder="Service name"></div>
@@ -628,13 +645,12 @@ async function orderForm({ order, prefill = {} } = {}) {
       ${field('Phone', html`<input id="f-phone" name="client_phone" type="tel" inputmode="tel" maxlength="30" value="${o.client_phone}">`, 'f-phone')}
       ${field('Date', html`<input id="f-date" type="date" name="date" required value="${o.date}">`, 'f-date')}
       ${field('Venue / address', html`<input id="f-venue" name="venue" maxlength="180" value="${o.venue}">`, 'f-venue')}
-      <div class="field"><span class="lbl">Services</span>
+      <div class="field" id="svc-field"><span class="lbl">Services</span>
         <div class="stack" id="rows">${rowsHtml()}</div>
-        <select id="add-service" aria-label="Add a service">
-          <option value="">+ Add a service</option>
-          ${categories.map(c => html`<optgroup label="${c}">${active.filter(s => s.category === c).map(s => html`<option value="${s.id}">${s.name} — ${inr(s.price)}</option>`)}</optgroup>`)}
-          <option value="custom">Custom item…</option>
-        </select></div>
+        <div class="svc-pick">
+          ${active.length > 6 ? html`<input type="search" id="svc-q" placeholder="Search your services" aria-label="Search services" autocomplete="off" enterkeyhint="search">` : ''}
+          <div class="svc-list" id="svc-list"></div>
+        </div></div>
       ${field('Discount (₹)', html`<input id="f-discount" name="discount" inputmode="decimal" value="${toRupees(o.discount)}">`, 'f-discount')}
       <div class="total-box"><span>Total</span><span id="total"></span></div>
       ${editing ? '' : html`<div class="grid2">${field('Advance received (₹)', html`<input id="f-adv" name="advance" inputmode="decimal" placeholder="0">`, 'f-adv')}
@@ -643,8 +659,17 @@ async function orderForm({ order, prefill = {} } = {}) {
       ${field('Notes', html`<textarea id="f-notes" name="notes" maxlength="2000">${o.notes}</textarea>`, 'f-notes')}`,
     onSubmit: async (form, { close, showError }) => {
       const items = rows.map(r => ({ service_id: r.service_id, name: r.name.trim(), price: r.price, qty: r.qty }));
-      if (!items.length || items.some(i => !i.name || !Number.isFinite(i.price) || !Number.isInteger(i.qty) || i.qty < 1)) {
-        throw new ApiError('Add at least one service with a name, price and quantity.');
+      const problems = [];
+      if (!val(form, 'client_name')) problems.push(['#f-name', 'Enter the client’s name.']);
+      if (!val(form, 'date')) problems.push(['#f-date', 'Pick the order date.']);
+      if (!items.length) problems.push(['#svc-field', 'Add at least one service below.']);
+      else if (items.some(i => !i.name || !Number.isFinite(i.price) || !Number.isInteger(i.qty) || i.qty < 1)) problems.push(['#svc-field', 'Check each service has a name, price and quantity.']);
+      if (problems.length) {
+        problems.forEach(([sel, msg]) => flag($(sel, form), msg));
+        const first = $(problems[0][0], form);
+        first.scrollIntoView({ block: 'center', behavior: 'smooth' });
+        if (first.matches('input')) first.focus({ preventScroll: true });
+        return;
       }
       const discount = toPaise(val(form, 'discount') || '0');
       if (!Number.isFinite(discount)) throw new ApiError('Enter a valid discount.');
@@ -681,9 +706,18 @@ async function orderForm({ order, prefill = {} } = {}) {
   const repaint = () => { $('#rows', form).innerHTML = rowsHtml().s; recompute(); };
   recompute();
 
-  $('#add-service', form).addEventListener('change', e => {
-    const v = e.target.value;
-    e.target.value = '';
+  const svcList = $('#svc-list', form), svcQ = $('#svc-q', form);
+  const paintServices = () => {
+    const q = (svcQ?.value ?? '').trim().toLowerCase();
+    const hits = active.filter(s => !q || s.name.toLowerCase().includes(q) || s.category.toLowerCase().includes(q));
+    svcList.innerHTML = html`${hits.map(s => html`<button type="button" class="svc" data-add="${s.id}"><span>${s.name}</span><b>${inr(s.price)}</b></button>`)}
+      ${q && !hits.length ? html`<p class="muted small svc-none">No service matches “${q}”.</p>` : ''}
+      <button type="button" class="svc custom" data-add="custom"><span>+ Custom item</span><b>Type name and price</b></button>`.s;
+  };
+  paintServices();
+  svcQ?.addEventListener('input', paintServices);
+  svcList.addEventListener('click', e => {
+    const v = e.target.closest('[data-add]')?.dataset.add;
     if (!v) return;
     if (v === 'custom') rows.push({ service_id: null, name: '', price: 0, qty: 1 });
     else {
@@ -692,9 +726,11 @@ async function orderForm({ order, prefill = {} } = {}) {
       if (existing) existing.qty += 1;
       else rows.push({ service_id: s.id, name: s.name, price: s.price, qty: 1 });
     }
+    unflag($('#svc-field', form));
     repaint();
     if (v === 'custom') $(`#r-name-${rows.length - 1}`, form)?.focus();
   });
+  form.addEventListener('input', e => unflag(e.target.closest('.field')));
   form.addEventListener('input', e => {
     const rowEl = e.target.closest('[data-row]');
     if (rowEl) {
