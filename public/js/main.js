@@ -410,8 +410,8 @@ async function viewOrders(id, query) {
         <select id="order-view" aria-label="Show">${VIEWS.map(([k, label]) => html`<option value="${k}" ${k === view ? raw('selected') : ''}>${label}</option>`)}</select>
       </div>
       <div class="chips" role="group" aria-label="Quick dates">
+        ${from || to ? raw('<button type="button" class="chip clear" data-quick="clear">Clear</button>') : ''}
         ${QUICK.map(([k, label]) => html`<button type="button" class="chip" data-quick="${k}">${label}</button>`)}
-        ${from || to ? raw('<button type="button" class="chip clear" data-quick="clear">Clear dates</button>') : ''}
       </div>
       <div class="range">
         <label class="dbox" for="d-from"><span>From</span><input id="d-from" type="date" value="${from}" max="${to}" class="${from ? 'has' : ''}"><em>Any date</em></label>
