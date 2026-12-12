@@ -100,14 +100,14 @@ const navBar = active => html`<nav class="nav" aria-label="Main">${[
 const skeleton = n => html`<div class="stack">${Array.from({ length: n }, () => html`<div class="skeleton"></div>`)}</div>`;
 
 // ---------- sheet (bottom sheet / modal form) ----------
-function openSheet({ title, body, submit = 'Save', onSubmit, onMount, cancel = 'Cancel', tall = false }) {
+function openSheet({ title, body, submit = 'Save', onSubmit, onMount, cancel = 'Cancel', tall = false, foot = '' }) {
   const root = $('#sheet-root');
   root.innerHTML = html`
     <div class="backdrop" data-sheet-close>
       <form class="sheet${tall ? ' tall' : ''}" role="dialog" aria-modal="true" aria-label="${title}" novalidate>
         <header><h2>${title}</h2><button type="button" class="icon-btn" data-sheet-close aria-label="Close">${icon.close}</button></header>
         <div class="body">${body}<div class="error hidden" id="sheet-error" role="alert"></div></div>
-        <footer>
+        <footer>${foot}
           <button type="button" class="btn" data-sheet-close>${cancel}</button>
           ${onSubmit ? html`<button type="submit" class="btn primary">${submit}</button>` : ''}
         </footer>
@@ -619,7 +619,8 @@ async function orderForm({ order, prefill = {} } = {}) {
   const o = order ?? { client_name: '', client_phone: '', date: todayIST(), venue: '', notes: '', discount: 0, status: 'Confirmed', items: [], ...prefill };
   let rows = o.items.map(i => ({ service_id: i.service_id, name: i.name, price: i.price, qty: i.qty }));
   const active = services.filter(s => s.active);
-  
+  const categories = [...new Set(active.map(s => s.category))];
+
   const rowsHtml = () => rows.length ? html`${rows.map((r, i) => html`
     <div class="item-row" data-row="${i}">
       <div class="field full"><label for="r-name-${i}">Item</label><input id="r-name-${i}" data-f="name" value="${r.name}" maxlength="120" placeholder="Service name"></div>
@@ -630,28 +631,35 @@ async function orderForm({ order, prefill = {} } = {}) {
 
   const sheet = openSheet({
     tall: true, title: editing ? 'Edit order' : 'New order', submit: editing ? 'Save changes' : 'Save order',
+    foot: html`<div class="foot-total"><span>Total</span><b id="total"></b></div>`,
     body: html`
       <datalist id="client-list">${clients.map(c => html`<option value="${c.name}"></option>`)}</datalist>
-      ${field('Client name', html`<input id="f-name" name="client_name" list="client-list" required maxlength="100" autocomplete="off" value="${o.client_name}">`, 'f-name')}
-      ${field('Phone', html`<input id="f-phone" name="client_phone" type="tel" inputmode="tel" maxlength="30" value="${o.client_phone}">`, 'f-phone')}
-      ${field('Date', html`<input id="f-date" type="date" name="date" required value="${o.date}">`, 'f-date')}
-      <div class="field" id="svc-field"><span class="lbl">Services</span>
+      <section class="of-sec"><h3>Client</h3>
+        ${field('Client name', html`<input id="f-name" name="client_name" list="client-list" required maxlength="100" autocomplete="off" autocapitalize="words" placeholder="e.g. Priya Sharma" value="${o.client_name}">`, 'f-name')}
+        ${field('Phone (for WhatsApp)', html`<input id="f-phone" name="client_phone" type="tel" inputmode="tel" maxlength="30" placeholder="Mobile number" value="${o.client_phone}">`, 'f-phone')}
+      </section>
+      <section class="of-sec"><h3>Booking</h3>
+        ${field('Date', html`<input id="f-date" type="date" name="date" required value="${o.date}">`, 'f-date')}
+        ${field('Venue / address', html`<input id="f-venue" name="venue" maxlength="180" autocapitalize="sentences" placeholder="Where is the booking?" value="${o.venue}">`, 'f-venue')}
+        ${editing ? field('Status', html`<select id="f-status" name="status">${['Confirmed', 'Completed', 'Cancelled'].map(s => html`<option ${s === o.status ? raw('selected') : ''}>${s}</option>`)}</select>`, 'f-status') : ''}
+      </section>
+      <section class="of-sec field" id="svc-field"><h3>Services</h3>
         <div class="stack" id="rows">${rowsHtml()}</div>
-        <div class="svc-pick">
-          ${active.length > 6 ? html`<input type="search" id="svc-q" placeholder="Search your services" aria-label="Search services" autocomplete="off" enterkeyhint="search">` : ''}
-          <div class="svc-list" id="svc-list"></div>
-        </div></div>
-      ${field('Discount (₹)', html`<input id="f-discount" name="discount" inputmode="decimal" value="${toRupees(o.discount)}">`, 'f-discount')}
-      <div class="total-box"><span>Total</span><span id="total"></span></div>
-      ${editing ? '' : html`<div class="grid2">${field('Advance received (₹)', html`<input id="f-adv" name="advance" inputmode="decimal" placeholder="0">`, 'f-adv')}
-        ${field('Paid by', html`<select id="f-advm" name="advance_method">${['UPI', 'Cash', 'Card', 'Bank transfer'].map(x => html`<option>${x}</option>`)}</select>`, 'f-advm')}</div>
-        <div class="chips" aria-label="Quick advance"><button type="button" class="chip" data-adv="1">Full amount</button><button type="button" class="chip" data-adv="0.5">Half</button><button type="button" class="chip" data-adv="0">None</button></div>`}
-      ${editing ? field('Status', html`<select id="f-status" name="status">${['Confirmed', 'Completed', 'Cancelled'].map(s => html`<option ${s === o.status ? raw('selected') : ''}>${s}</option>`)}</select>`, 'f-status') : ''}
-      <details class="more-details" ${o.venue || o.notes ? raw('open') : ''}><summary>Venue and notes <span class="muted small">(optional)</span></summary>
-        <div class="stack">
-          ${field('Venue / address', html`<input id="f-venue" name="venue" maxlength="180" value="${o.venue}">`, 'f-venue')}
-          ${field('Notes', html`<textarea id="f-notes" name="notes" maxlength="2000">${o.notes}</textarea>`, 'f-notes')}
-        </div></details>`,
+        <select id="add-service" aria-label="Add a service">
+          <option value="">+ Add a service</option>
+          ${categories.map(c => html`<optgroup label="${c}">${active.filter(s => s.category === c).map(s => html`<option value="${s.id}">${s.name} — ${inr(s.price)}</option>`)}</optgroup>`)}
+          <option value="custom">Custom item…</option>
+        </select>
+      </section>
+      <section class="of-sec"><h3>Payment</h3>
+        ${field('Discount (₹)', html`<input id="f-discount" name="discount" inputmode="decimal" value="${toRupees(o.discount)}">`, 'f-discount')}
+        ${editing ? '' : html`<div class="grid2">${field('Advance received (₹)', html`<input id="f-adv" name="advance" inputmode="decimal" placeholder="0">`, 'f-adv')}
+          ${field('Paid by', html`<select id="f-advm" name="advance_method">${['UPI', 'Cash', 'Card', 'Bank transfer'].map(x => html`<option>${x}</option>`)}</select>`, 'f-advm')}</div>
+          <div class="chips" aria-label="Quick advance"><button type="button" class="chip" data-adv="1">Full amount</button><button type="button" class="chip" data-adv="0.5">Half</button><button type="button" class="chip" data-adv="0">None</button></div>`}
+      </section>
+      <section class="of-sec"><h3>Notes</h3>
+        ${field('Anything to remember', html`<textarea id="f-notes" name="notes" rows="3" maxlength="2000" placeholder="Optional">${o.notes}</textarea>`, 'f-notes')}
+      </section>`,
     onSubmit: async (form, { close, showError }) => {
       const items = rows.map(r => ({ service_id: r.service_id, name: r.name.trim(), price: r.price, qty: r.qty }));
       const problems = [];
@@ -703,18 +711,9 @@ async function orderForm({ order, prefill = {} } = {}) {
   const repaint = () => { $('#rows', form).innerHTML = rowsHtml().s; recompute(); };
   recompute();
 
-  const svcList = $('#svc-list', form), svcQ = $('#svc-q', form);
-  const paintServices = () => {
-    const q = (svcQ?.value ?? '').trim().toLowerCase();
-    const hits = active.filter(s => !q || s.name.toLowerCase().includes(q) || s.category.toLowerCase().includes(q));
-    svcList.innerHTML = html`${hits.map(s => html`<button type="button" class="pick" data-add="${s.id}"><span>${s.name}</span><b>${inr(s.price)}</b></button>`)}
-      ${q && !hits.length ? html`<p class="muted small svc-none">No service matches “${q}”.</p>` : ''}
-      <button type="button" class="pick custom" data-add="custom"><span>+ Custom item</span><b>Type name and price</b></button>`.s;
-  };
-  paintServices();
-  svcQ?.addEventListener('input', paintServices);
-  svcList.addEventListener('click', e => {
-    const v = e.target.closest('[data-add]')?.dataset.add;
+  $('#add-service', form).addEventListener('change', e => {
+    const v = e.target.value;
+    e.target.value = '';
     if (!v) return;
     if (v === 'custom') rows.push({ service_id: null, name: '', price: 0, qty: 1 });
     else {
@@ -734,14 +733,6 @@ async function orderForm({ order, prefill = {} } = {}) {
     const part = Number(b.dataset.adv);
     $('#f-adv', form).value = part ? toRupees(Math.round(totalNow * part)) : '';
   });
-  // Picking a client you already have fills in their phone number.
-  const fillPhone = () => {
-    const known = clients.find(c => c.name.trim().toLowerCase() === val(form, 'client_name').toLowerCase());
-    const phone = $('#f-phone', form);
-    if (known?.phone && !phone.value.trim()) phone.value = known.phone;
-  };
-  $('#f-name', form).addEventListener('change', fillPhone);
-  $('#f-name', form).addEventListener('input', fillPhone);
   form.addEventListener('input', e => {
     const rowEl = e.target.closest('[data-row]');
     if (rowEl) {
@@ -751,7 +742,7 @@ async function orderForm({ order, prefill = {} } = {}) {
       if (f === 'price') r.price = toPaise(e.target.value);
       if (f === 'qty') r.qty = Number(e.target.value);
     }
-    if (e.target.name === 'client_name' && !editing) {
+    if (e.target.name === 'client_name') {
       const c = clients.find(x => x.name.toLowerCase() === e.target.value.trim().toLowerCase());
       const phone = $('#f-phone', form);
       if (c && !phone.value) phone.value = c.phone;
