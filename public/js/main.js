@@ -100,11 +100,11 @@ const navBar = active => html`<nav class="nav" aria-label="Main">${[
 const skeleton = n => html`<div class="stack">${Array.from({ length: n }, () => html`<div class="skeleton"></div>`)}</div>`;
 
 // ---------- sheet (bottom sheet / modal form) ----------
-function openSheet({ title, body, submit = 'Save', onSubmit, onMount, cancel = 'Cancel' }) {
+function openSheet({ title, body, submit = 'Save', onSubmit, onMount, cancel = 'Cancel', tall = false }) {
   const root = $('#sheet-root');
   root.innerHTML = html`
     <div class="backdrop" data-sheet-close>
-      <form class="sheet" role="dialog" aria-modal="true" aria-label="${title}" novalidate>
+      <form class="sheet${tall ? ' tall' : ''}" role="dialog" aria-modal="true" aria-label="${title}" novalidate>
         <header><h2>${title}</h2><button type="button" class="icon-btn" data-sheet-close aria-label="Close">${icon.close}</button></header>
         <div class="body">${body}<div class="error hidden" id="sheet-error" role="alert"></div></div>
         <footer>
@@ -629,7 +629,7 @@ async function orderForm({ order, prefill = {} } = {}) {
     </div>`)}` : html`<p class="muted small">No services added yet.</p>`;
 
   const sheet = openSheet({
-    title: editing ? 'Edit order' : 'New order', submit: editing ? 'Save changes' : 'Save order',
+    tall: true, title: editing ? 'Edit order' : 'New order', submit: editing ? 'Save changes' : 'Save order',
     body: html`
       <datalist id="client-list">${clients.map(c => html`<option value="${c.name}"></option>`)}</datalist>
       ${field('Client name', html`<input id="f-name" name="client_name" list="client-list" required maxlength="100" autocomplete="off" value="${o.client_name}">`, 'f-name')}
