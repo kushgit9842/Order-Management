@@ -473,6 +473,11 @@ export function createApp(db) {
         const origin = request.headers.get('origin');
         if (origin && origin !== url.origin) throw new HttpError('Invalid request origin.', 403);
       }
+      // Public keep-alive check: one cheap database query, nothing private. A free pinger can call it to keep the server and database awake.
+      if (request.method === 'GET' && parts.length === 1 && parts[0] === 'health') {
+        await db.query('SELECT 1');
+        return json({ ok: true });
+      }
       if (request.method === 'POST' && parts[0] === 'auth' && parts[1] === 'login') {
         return await login(request, await readBody(request), secure);
       }

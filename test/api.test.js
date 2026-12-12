@@ -45,6 +45,12 @@ const order = (over = {}) => ({
   venue: 'Hotel', notes: '', items: [{ name: 'Bridal makeup', price: 1000000, qty: 1 }], discount: 0, ...over,
 });
 
+test('health check is public and touches only the database', async () => {
+  const res = await client().call('GET', '/api/health');
+  assert.equal(res.status, 200);
+  assert.deepEqual(res.data, { ok: true });
+});
+
 test('requires login and rejects bad credentials', async () => {
   assert.equal((await client().call('GET', '/api/orders')).status, 401);
   const bad = await client().call('POST', '/api/auth/login', { email: 'admin@test.dev', password: 'wrong' });

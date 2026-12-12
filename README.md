@@ -78,7 +78,7 @@ After pulling a release that adds files to `migrations/`, run `npm run migrate` 
 
 ### Tips
 - Neon's free database sleeps when idle, so the first tap after a quiet period can be slow. A free pinger
-  (for example cron-job.org calling `/api/me` every 4 minutes) keeps it awake.
+  (for example cron-job.org calling `https://YOUR-SITE/api/health` every 4 minutes) keeps it awake.
 - On iPhone: Share → **Add to Home Screen**. On Android/Chrome: **More → Install app**.
 
 ---

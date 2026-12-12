@@ -1035,7 +1035,7 @@ async function logout() {
 hooks.onUnauthorized = () => { if (state.user) { navigator.serviceWorker?.controller?.postMessage('clear-api-cache'); viewLogin('Your session ended. Please sign in again.'); } };
 hooks.onPasswordChange = () => viewForcePassword();
 hooks.onWrite = () => memo.clear();
-hooks.onSlow = () => toast('Still working… the server is waking up, one moment.');
+hooks.onSlow = () => toast('Taking a little longer than usual. Please wait…');
 
 // ---------- router ----------
 async function route() {

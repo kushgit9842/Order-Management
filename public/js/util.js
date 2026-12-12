@@ -54,7 +54,7 @@ const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
 // `quiet` is for background preloading: no bar and no "still working" message.
 export async function api(path, { method = 'GET', body, quiet = false } = {}) {
   if (!quiet) busy(1);
-  const slow = quiet ? 0 : setTimeout(() => hooks.onSlow(), 4500);
+  const slow = quiet ? 0 : setTimeout(() => hooks.onSlow(), 8000);
   try {
     for (let attempt = 0; ; attempt++) {
       const control = new AbortController();
