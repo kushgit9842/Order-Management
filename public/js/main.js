@@ -369,16 +369,6 @@ async function viewToday(id, query = '') {
 }
 
 const VIEWS = [['all', 'All orders'], ['upcoming', 'Upcoming'], ['past', 'Past'], ['due', 'Unpaid'], ['Confirmed', 'Confirmed'], ['Completed', 'Completed'], ['Cancelled', 'Cancelled']];
-const QUICK = [['today', 'Today'], ['week', 'Next 7 days'], ['month', 'This month']];
-const quickRange = (k, today) => {
-  if (k === 'today') return { from: today, to: today };
-  if (k === 'week') return { from: today, to: addDays(today, 6) };
-  if (k === 'month') {
-    const [y, mo] = today.split('-').map(Number);
-    return { from: `${y}-${String(mo).padStart(2, '0')}-01`, to: `${y}-${String(mo).padStart(2, '0')}-${String(new Date(y, mo, 0).getDate()).padStart(2, '0')}` };
-  }
-  return { from: '', to: '' };
-};
 const YMD = /^20\d{2}-\d{2}-\d{2}$/;
 async function viewOrders(id, query) {
   const params = new URLSearchParams(query);
@@ -414,14 +404,12 @@ async function viewOrders(id, query) {
         <input type="search" id="order-search" placeholder="Search name, phone or venue" value="${q}" aria-label="Search orders" enterkeyhint="search">
         <select id="order-view" aria-label="Show">${VIEWS.map(([k, label]) => html`<option value="${k}" ${k === view ? raw('selected') : ''}>${label}</option>`)}</select>
       </div>
-      <div class="chips" role="group" aria-label="Quick dates">
-        ${from || to ? raw('<button type="button" class="chip clear" data-quick="clear">Clear</button>') : ''}
-        ${QUICK.map(([k, label]) => html`<button type="button" class="chip" data-quick="${k}">${label}</button>`)}
-      </div>
       <div class="range">
-        <label class="dbox" for="d-from"><span>From</span><input id="d-from" type="date" value="${from}" max="${to}" class="${from ? 'has' : ''}"><em>Any date</em></label>
-        <label class="dbox" for="d-to"><span>To</span><input id="d-to" type="date" value="${to}" min="${from}" class="${to ? 'has' : ''}"><em>Any date</em></label>
+        <label class="dbox" for="d-from"><span>From</span><input id="d-from" type="date" value="${from}" class="${from ? 'has' : ''}"><em>Any date</em></label>
+        <label class="dbox" for="d-to"><span>To</span><input id="d-to" type="date" value="${to}" class="${to ? 'has' : ''}"><em>Any date</em></label>
       </div>
+      <div class="range-actions"><button type="button" class="btn small primary" id="d-apply">Show these dates</button>
+        <button type="button" class="btn small ${from || to ? '' : 'hidden'}" id="d-clear">Clear dates</button></div>
       <div class="muted small" id="order-count">Loading…</div>
       <div id="order-list">${skeleton(3)}</div></section>
     <section class="panel" id="order-cal"></section>` });
@@ -459,13 +447,15 @@ async function viewOrders(id, query) {
     });
   });
   $('#order-view').addEventListener('change', e => go(link({ f: e.target.value })));
-  // Keep the two dates in order: moving one past the other pulls the other along.
-  $('#d-from').addEventListener('change', e => { const v = e.target.value; go(link({ from: v, to: v && to && v > to ? v : to })); });
-  $('#d-to').addEventListener('change', e => { const v = e.target.value; go(link({ to: v, from: v && from && v < from ? v : from })); });
-  $('.chips').addEventListener('click', e => {
-    const k = e.target.closest('[data-quick]')?.dataset.quick;
-    if (k) go(link({ ...quickRange(k, today), q: '' }));
+  // Picking a date only fills the box. Nothing is filtered until the user taps "Show these dates".
+  const dFrom = $('#d-from'), dTo = $('#d-to');
+  for (const box of [dFrom, dTo]) box.addEventListener('input', () => box.classList.toggle('has', Boolean(box.value)));
+  $('#d-apply').addEventListener('click', () => {
+    let a = dFrom.value, b = dTo.value;
+    if (a && b && a > b) [a, b] = [b, a];
+    go(link({ from: a, to: b }));
   });
+  $('#d-clear').addEventListener('click', () => go(link({ from: '', to: '' })));
   let timer;
   $('#order-search').addEventListener('input', e => {
     clearTimeout(timer);
