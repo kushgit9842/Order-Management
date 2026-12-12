@@ -144,7 +144,7 @@ input, select, textarea {
 textarea { min-height: 84px; resize: vertical; }
 input[type="checkbox"] { width: 22px; height: 22px; min-height: 0; accent-color: var(--accent); }
 input:focus, select:focus, textarea:focus { outline: 2px solid var(--accent); outline-offset: 1px; border-color: transparent; }
-.grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.grid2 { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; }
 .error { color: var(--bad); background: var(--bad-soft); border-radius: 10px; padding: 10px 12px; font-size: .9rem; }
 .notice { background: var(--note); color: #6b4a14; border-radius: 10px; padding: 12px 14px; font-size: .92rem; }
 .item-row { display: grid; grid-template-columns: 1fr 96px 64px 40px; gap: 8px; align-items: end; padding: 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
@@ -418,3 +418,9 @@ a, button, select, input, label, [data-go] { touch-action: manipulation; }
   .sheet.tall header { padding-top: calc(6px + var(--safe-t, 0px)); }
   .sheet.tall .body { padding: 12px; gap: 12px; }
 }
+
+/* iPhone: the native date box has a wide built-in size, so make it fit its section like any other field */
+input[type="date"] { display: block; -webkit-appearance: none; appearance: none; min-width: 0; max-width: 100%; box-sizing: border-box; line-height: 1.2; text-align: left; }
+input[type="date"]::-webkit-date-and-time-value { text-align: left; margin: 0; min-height: 1.2em; }
+.of-sec > *, .field, .of-sec .grid2 > * { min-width: 0; }
+.of-sec { max-width: 100%; overflow: hidden; }

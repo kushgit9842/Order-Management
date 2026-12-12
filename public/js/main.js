@@ -647,15 +647,14 @@ async function orderForm({ order, prefill = {} } = {}) {
         <div class="stack" id="rows">${rowsHtml()}</div>
         <select id="add-service" aria-label="Add a service">
           <option value="">+ Add a service</option>
-          ${categories.map(c => html`<optgroup label="${c}">${active.filter(s => s.category === c).map(s => html`<option value="${s.id}">${s.name} — ${inr(s.price)}</option>`)}</optgroup>`)}
           <option value="custom">Custom item…</option>
+          ${categories.map(c => html`<optgroup label="${c}">${active.filter(s => s.category === c).map(s => html`<option value="${s.id}">${s.name} — ${inr(s.price)}</option>`)}</optgroup>`)}
         </select>
       </section>
       <section class="of-sec"><h3>Payment</h3>
-        ${field('Discount (₹)', html`<input id="f-discount" name="discount" inputmode="decimal" value="${toRupees(o.discount)}">`, 'f-discount')}
-        ${editing ? '' : html`<div class="grid2">${field('Advance received (₹)', html`<input id="f-adv" name="advance" inputmode="decimal" placeholder="0">`, 'f-adv')}
-          ${field('Paid by', html`<select id="f-advm" name="advance_method">${['UPI', 'Cash', 'Card', 'Bank transfer'].map(x => html`<option>${x}</option>`)}</select>`, 'f-advm')}</div>
-          <div class="chips" aria-label="Quick advance"><button type="button" class="chip" data-adv="1">Full amount</button><button type="button" class="chip" data-adv="0.5">Half</button><button type="button" class="chip" data-adv="0">None</button></div>`}
+        ${editing ? '' : html`<div class="grid2">${field('Amount received (₹)', html`<input id="f-adv" name="advance" inputmode="decimal" placeholder="0">`, 'f-adv')}
+          ${field('Paid by', html`<select id="f-advm" name="advance_method">${['UPI', 'Cash', 'Card', 'Bank transfer'].map(x => html`<option>${x}</option>`)}</select>`, 'f-advm')}</div>`}
+        ${field('Discount (₹)', html`<input id="f-discount" name="discount" inputmode="decimal" value="${toRupees(o.discount) || '0'}">`, 'f-discount')}
       </section>
       <section class="of-sec"><h3>Notes</h3>
         ${field('Anything to remember', html`<textarea id="f-notes" name="notes" rows="3" maxlength="2000" placeholder="Optional">${o.notes}</textarea>`, 'f-notes')}
@@ -701,12 +700,10 @@ async function orderForm({ order, prefill = {} } = {}) {
 
   const { form } = sheet;
   const totalEl = $('#total', form);
-  let totalNow = 0;
   const recompute = () => {
     const sub = rows.reduce((s, r) => s + (Number.isFinite(r.price) ? r.price : 0) * (Number.isInteger(r.qty) ? r.qty : 0), 0);
     const d = toPaise(val(form, 'discount') || '0');
-    totalNow = Math.max(0, sub - (Number.isFinite(d) ? d : 0));
-    totalEl.textContent = inr(totalNow);
+    totalEl.textContent = inr(Math.max(0, sub - (Number.isFinite(d) ? d : 0)));
   };
   const repaint = () => { $('#rows', form).innerHTML = rowsHtml().s; recompute(); };
   recompute();
@@ -727,12 +724,6 @@ async function orderForm({ order, prefill = {} } = {}) {
     if (v === 'custom') $(`#r-name-${rows.length - 1}`, form)?.focus();
   });
   form.addEventListener('input', e => unflag(e.target.closest('.field')));
-  form.addEventListener('click', e => {
-    const b = e.target.closest('[data-adv]');
-    if (!b) return;
-    const part = Number(b.dataset.adv);
-    $('#f-adv', form).value = part ? toRupees(Math.round(totalNow * part)) : '';
-  });
   form.addEventListener('input', e => {
     const rowEl = e.target.closest('[data-row]');
     if (rowEl) {
