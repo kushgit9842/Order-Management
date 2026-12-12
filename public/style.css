@@ -423,4 +423,5 @@ a, button, select, input, label, [data-go] { touch-action: manipulation; }
 input[type="date"] { display: block; -webkit-appearance: none; appearance: none; min-width: 0; max-width: 100%; box-sizing: border-box; line-height: 1.2; text-align: left; }
 input[type="date"]::-webkit-date-and-time-value { text-align: left; margin: 0; min-height: 1.2em; }
 .of-sec > *, .field, .of-sec .grid2 > * { min-width: 0; }
-.of-sec { max-width: 100%; overflow: hidden; }
+.of-sec { max-width: 100%; flex: none; }
+.sheet.tall .body { align-content: start; grid-auto-rows: max-content; }
