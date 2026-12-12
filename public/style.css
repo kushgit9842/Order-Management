@@ -230,12 +230,12 @@ input:focus, select:focus, textarea:focus { outline: 2px solid var(--accent); ou
 .setup .item { display: flex; align-items: center; gap: 14px; min-height: 52px; padding-top: 10px; padding-bottom: 10px; }
 
 /* ---------- hero banner ---------- */
-.greet { position: relative; overflow: hidden; border-radius: 18px; padding: 22px 20px; color: #fff; background: linear-gradient(120deg, #4f1f33, #7b3048); }
+.greet { position: relative; overflow: hidden; border-radius: 18px; padding: 16px 18px; color: #fff; background: linear-gradient(120deg, #4f1f33, #7b3048); }
 .greet::before, .greet::after { content: ""; position: absolute; border-radius: 50%; border: 28px solid rgba(255,255,255,.07); pointer-events: none; }
 .greet::before { width: 260px; height: 260px; right: -70px; top: -60px; }
 .greet::after { width: 170px; height: 170px; right: 70px; bottom: -110px; }
 .greet .date { color: rgba(255,255,255,.8); font-weight: 600; font-size: .85rem; }
-.greet h2 { font: 600 2.1rem/1.15 var(--serif); }
+.greet h2 { font: 600 1.65rem/1.15 var(--serif); }
 .greet p, .greet p b { color: rgba(255,255,255,.92); }
 
 /* ---------- summary cards ---------- */
@@ -404,3 +404,10 @@ a, button, select, input, label, [data-go] { touch-action: manipulation; }
 .svc b { color: var(--accent); flex: none; font-size: .9rem; }
 .svc.custom span, .svc.custom b { color: var(--muted); font-weight: 600; }
 .svc-none { padding: 10px 14px; margin: 0; }
+
+.more-details { border: 1px solid var(--line-d); border-radius: 12px; background: var(--surface); }
+.more-details > summary { display: flex; align-items: center; gap: 8px; min-height: 48px; padding: 0 14px; font-weight: 600; cursor: pointer; list-style: none; }
+.more-details > summary::-webkit-details-marker { display: none; }
+.more-details > summary::before { content: "+"; font-weight: 700; color: var(--accent); width: 14px; }
+.more-details[open] > summary::before { content: "–"; }
+.more-details > .stack { padding: 0 14px 14px; }

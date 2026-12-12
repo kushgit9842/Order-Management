@@ -238,7 +238,7 @@ function setupCard(s, services) {
   return html`<section class="card stack setup"><div class="row between"><b class="serif">Get set up · ${steps.length - left} of ${steps.length}</b>
       ${s.orderCount > 0 ? html`<button class="link-btn small" data-hide-setup>Hide</button>` : ''}</div>
     <div class="bar"><i data-w="${Math.round((steps.length - left) / steps.length * 100)}"></i></div>
-    <div class="list">${steps.map(x => {
+    <div class="list">${(s.orderCount > 0 ? steps.filter(x => !x.done) : steps).map(x => {
       const mark = x.done ? html`<span class="tick on" aria-label="Done">✓</span>` : html`<span class="tick" aria-hidden="true"></span>`;
       const inner = html`${mark}<div class="grow"><b>${x.label}</b><div class="muted small">${x.hint}</div></div>`;
       if (x.done) return html`<div class="item done">${inner}</div>`;
@@ -344,8 +344,9 @@ async function viewToday(id, query = '') {
     body: html`
       <section class="greet"><div class="date">${fmtDate(s.today, { weekday: 'long', day: 'numeric', month: 'long' })}</div>
         <h2>${greeting()}${first ? ', ' + first : ''}</h2><p>${line}</p></section>
-      ${setupCard(s, services)}
+      ${s.orderCount > 0 ? '' : setupCard(s, services)}
       <section class="stack"><div class="head-row"><h2>Order summary</h2>${periodSelect(s)}</div>${summaryCards(s)}</section>
+      ${s.orderCount > 0 ? setupCard(s, services) : ''}
       <div class="cols">
       <div class="col">${collectCard(s.owed)}</div>
       <div class="col">${upcomingCard()}</div>
@@ -644,7 +645,6 @@ async function orderForm({ order, prefill = {} } = {}) {
       ${field('Client name', html`<input id="f-name" name="client_name" list="client-list" required maxlength="100" autocomplete="off" value="${o.client_name}">`, 'f-name')}
       ${field('Phone', html`<input id="f-phone" name="client_phone" type="tel" inputmode="tel" maxlength="30" value="${o.client_phone}">`, 'f-phone')}
       ${field('Date', html`<input id="f-date" type="date" name="date" required value="${o.date}">`, 'f-date')}
-      ${field('Venue / address', html`<input id="f-venue" name="venue" maxlength="180" value="${o.venue}">`, 'f-venue')}
       <div class="field" id="svc-field"><span class="lbl">Services</span>
         <div class="stack" id="rows">${rowsHtml()}</div>
         <div class="svc-pick">
@@ -654,9 +654,14 @@ async function orderForm({ order, prefill = {} } = {}) {
       ${field('Discount (₹)', html`<input id="f-discount" name="discount" inputmode="decimal" value="${toRupees(o.discount)}">`, 'f-discount')}
       <div class="total-box"><span>Total</span><span id="total"></span></div>
       ${editing ? '' : html`<div class="grid2">${field('Advance received (₹)', html`<input id="f-adv" name="advance" inputmode="decimal" placeholder="0">`, 'f-adv')}
-        ${field('Paid by', html`<select id="f-advm" name="advance_method">${['UPI', 'Cash', 'Card', 'Bank transfer'].map(x => html`<option>${x}</option>`)}</select>`, 'f-advm')}</div>`}
+        ${field('Paid by', html`<select id="f-advm" name="advance_method">${['UPI', 'Cash', 'Card', 'Bank transfer'].map(x => html`<option>${x}</option>`)}</select>`, 'f-advm')}</div>
+        <div class="chips" aria-label="Quick advance"><button type="button" class="chip" data-adv="1">Full amount</button><button type="button" class="chip" data-adv="0.5">Half</button><button type="button" class="chip" data-adv="0">None</button></div>`}
       ${editing ? field('Status', html`<select id="f-status" name="status">${['Confirmed', 'Completed', 'Cancelled'].map(s => html`<option ${s === o.status ? raw('selected') : ''}>${s}</option>`)}</select>`, 'f-status') : ''}
-      ${field('Notes', html`<textarea id="f-notes" name="notes" maxlength="2000">${o.notes}</textarea>`, 'f-notes')}`,
+      <details class="more-details" ${o.venue || o.notes ? raw('open') : ''}><summary>Venue and notes <span class="muted small">(optional)</span></summary>
+        <div class="stack">
+          ${field('Venue / address', html`<input id="f-venue" name="venue" maxlength="180" value="${o.venue}">`, 'f-venue')}
+          ${field('Notes', html`<textarea id="f-notes" name="notes" maxlength="2000">${o.notes}</textarea>`, 'f-notes')}
+        </div></details>`,
     onSubmit: async (form, { close, showError }) => {
       const items = rows.map(r => ({ service_id: r.service_id, name: r.name.trim(), price: r.price, qty: r.qty }));
       const problems = [];
@@ -698,10 +703,12 @@ async function orderForm({ order, prefill = {} } = {}) {
 
   const { form } = sheet;
   const totalEl = $('#total', form);
+  let totalNow = 0;
   const recompute = () => {
     const sub = rows.reduce((s, r) => s + (Number.isFinite(r.price) ? r.price : 0) * (Number.isInteger(r.qty) ? r.qty : 0), 0);
     const d = toPaise(val(form, 'discount') || '0');
-    totalEl.textContent = inr(Math.max(0, sub - (Number.isFinite(d) ? d : 0)));
+    totalNow = Math.max(0, sub - (Number.isFinite(d) ? d : 0));
+    totalEl.textContent = inr(totalNow);
   };
   const repaint = () => { $('#rows', form).innerHTML = rowsHtml().s; recompute(); };
   recompute();
@@ -731,6 +738,20 @@ async function orderForm({ order, prefill = {} } = {}) {
     if (v === 'custom') $(`#r-name-${rows.length - 1}`, form)?.focus();
   });
   form.addEventListener('input', e => unflag(e.target.closest('.field')));
+  form.addEventListener('click', e => {
+    const b = e.target.closest('[data-adv]');
+    if (!b) return;
+    const part = Number(b.dataset.adv);
+    $('#f-adv', form).value = part ? toRupees(Math.round(totalNow * part)) : '';
+  });
+  // Picking a client you already have fills in their phone number.
+  const fillPhone = () => {
+    const known = clients.find(c => c.name.trim().toLowerCase() === val(form, 'client_name').toLowerCase());
+    const phone = $('#f-phone', form);
+    if (known?.phone && !phone.value.trim()) phone.value = known.phone;
+  };
+  $('#f-name', form).addEventListener('change', fillPhone);
+  $('#f-name', form).addEventListener('input', fillPhone);
   form.addEventListener('input', e => {
     const rowEl = e.target.closest('[data-row]');
     if (rowEl) {
