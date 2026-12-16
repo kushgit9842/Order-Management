@@ -17,10 +17,10 @@ const ic = {
 };
 
 const FEATURES = [
-  [ic.wallet, 'Know who owes you', 'Every pending payment in one list, with a WhatsApp reminder in a single tap.'],
-  [ic.plus, 'Add a booking in seconds', 'Client, services and advance. Returning clients fill in by themselves.'],
-  [ic.calendar, 'Never miss a date', 'Bridal, party, engagement: every upcoming booking in one place.'],
-  [ic.chart, 'See what you earn', 'Booked, received and still to collect, month by month.'],
+  [ic.wallet, 'Know who owes you', 'Pending payments in one list. Remind on WhatsApp in one tap.'],
+  [ic.plus, 'Add a booking fast', 'Takes seconds. Repeat clients fill in by themselves.'],
+  [ic.calendar, 'Never miss a date', 'All your upcoming bookings in one list.'],
+  [ic.chart, 'See your earnings', 'What you received and what is pending, every month.'],
 ];
 const SHOTS = [
   ['/img/app-collect.jpg', 'To collect', 'See who owes you and remind them on WhatsApp.', 'The To collect list showing pending payments with a WhatsApp reminder button'],
@@ -58,7 +58,7 @@ function ensureStyles() {
 
 export function viewLanding(root, { onSignIn }) {
   ensureStyles();
-  const inviteBtn = () => html`<a class="btn primary" href="${WA_LINK}" target="_blank" rel="noopener">${ic.chat}Get your free account</a>`;
+  const inviteBtn = () => html`<a class="btn primary" href="${WA_LINK}" target="_blank" rel="noopener">${ic.chat}Get free account</a>`;
   document.title = 'Order Management for makeup artists';
   root.innerHTML = html`
     <div class="lp">
@@ -70,11 +70,11 @@ export function viewLanding(root, { onSignIn }) {
       <main>
         <section class="lp-hero"><div class="lp-wrap lp-hero-in">
           <div class="lp-copy">
-            <p class="lp-pill">${ic.spark}Free for makeup artists</p>
-            <h1>Bookings and payments, <em>as flawless as your makeup.</em></h1>
-            <p class="lp-sub">Track every advance, see who still owes you, and remind clients on WhatsApp in one tap.</p>
+            <p class="lp-pill">${ic.spark}100% free · Made for makeup artists</p>
+            <h1>All your clients, bookings and payments, <em>in one free app.</em></h1>
+            <p class="lp-sub">No diary, no notebook, no chat-scrolling. Everything about your clients and orders is in one place.</p>
             <div class="lp-cta">${inviteBtn()}<button class="btn" data-signin>Sign in</button></div>
-            <ul class="lp-ticks"><li>${ic.check}Free to use</li><li>${ic.check}No card needed</li><li>${ic.check}Works on your phone</li></ul>
+            <ul class="lp-ticks"><li>${ic.check}Free to use</li><li>${ic.check}Works on your phone</li></ul>
           </div>
           <div class="lp-visual">
             <div class="lp-phone"><img src="/img/app-collect.jpg" alt="The To collect list showing pending payments with a WhatsApp reminder button" width="520" height="1125" fetchpriority="high"></div>
@@ -92,7 +92,7 @@ export function viewLanding(root, { onSignIn }) {
         </div></section>
 
         <section class="lp-sec"><div class="lp-wrap">
-          <h2>Everything you need, nothing you don’t</h2>
+          <h2>Everything you need, made simple</h2>
           <div class="lp-grid lp-grid-4">${FEATURES.map(([i, t, d]) => html`
             <article class="lp-card"><span class="lp-ic">${i}</span><h3>${t}</h3><p>${d}</p></article>`)}</div>
         </div></section>
