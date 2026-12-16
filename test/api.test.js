@@ -51,6 +51,26 @@ test('health check is public and touches only the database', async () => {
   assert.deepEqual(res.data, { ok: true });
 });
 
+test('invite requests: public form, admin review, spam guards', async () => {
+  const visitor = client();
+  const ok = await visitor.call('POST', '/api/invite', { name: 'Asha Rao', email: 'Asha@Example.com', phone: '98765 43210', services: 'Bridal, party' });
+  assert.equal(ok.status, 201);
+  assert.equal((await visitor.call('POST', '/api/invite', { name: 'Asha R', email: 'asha@example.com' })).status, 201); // same email updates
+  assert.equal((await visitor.call('POST', '/api/invite', { name: 'Bot', email: 'bot@example.com', company: 'spam' })).status, 201); // hidden field filled: ignored
+  assert.equal((await visitor.call('POST', '/api/invite', { name: 'X', email: 'not-an-email' })).status, 400);
+  assert.equal((await visitor.call('POST', '/api/invite', { email: 'x@example.com' })).status, 400);
+  assert.equal((await visitor.call('GET', '/api/admin/invites')).status, 401);
+
+  const admin = await loginAs('admin@test.dev', 'adminpass1');
+  const list = await admin.call('GET', '/api/admin/invites');
+  assert.equal(list.status, 200);
+  assert.equal(list.data.invites.length, 1);
+  assert.equal(list.data.invites[0].name, 'Asha R');
+  assert.equal(list.data.invites.some(i => i.email === 'bot@example.com'), false);
+  assert.equal((await admin.call('POST', '/api/admin/invites/' + list.data.invites[0].id + '/dismiss', {})).status, 200);
+  assert.equal((await admin.call('GET', '/api/admin/invites')).data.invites.length, 0);
+});
+
 test('requires login and rejects bad credentials', async () => {
   assert.equal((await client().call('GET', '/api/orders')).status, 401);
   const bad = await client().call('POST', '/api/auth/login', { email: 'admin@test.dev', password: 'wrong' });

@@ -367,6 +367,25 @@ export function createApp(db) {
     }
   }
 
+  // Public: someone asks for an account from the landing page.
+  async function inviteRequest(body) {
+    if (typeof body.company === 'string' && body.company.trim()) return { ok: true }; // hidden field only bots fill in
+    const name = text(body, 'name', 100, true);
+    const email = normEmail(body.email);
+    const phone = text(body, 'phone', 30);
+    const services = text(body, 'services', 300);
+    const { rows: [c] } = await db.query(
+      "SELECT count(*)::int AS total, count(*) FILTER (WHERE created_at > now() - interval '1 hour')::int AS recent FROM invite_requests");
+    if (c.recent >= 20 || c.total >= 500) throw new HttpError('Too many requests right now. Please try again later.', 429);
+    const existing = await db.query('SELECT 1 FROM users WHERE lower(email)=$1', [email.toLowerCase()]);
+    if (!existing.rows.length) {
+      await db.query(
+        `INSERT INTO invite_requests(name,email,phone,services) VALUES ($1,$2,$3,$4)
+         ON CONFLICT ((lower(email))) DO UPDATE SET name=$1, phone=$3, services=$4, created_at=now()`, [name, email, phone, services]);
+    }
+    return { ok: true };
+  }
+
   // ---------- routing ----------
   async function route(request, url, parts, user, token) {
     const [resource, id, action] = parts;
@@ -387,6 +406,10 @@ export function createApp(db) {
       }
       if (resource === 'clients' && !id) return json(await listClients(user));
       if (resource === 'export') return exportCsv(user);
+      if (resource === 'admin' && id === 'invites' && user.is_admin) {
+        const { rows } = await db.query('SELECT id,name,email,phone,services,created_at FROM invite_requests ORDER BY created_at');
+        return json({ invites: rows });
+      }
       if (resource === 'admin' && id === 'users' && user.is_admin) {
         const { rows } = await db.query(
           `SELECT u.id,u.email,u.name,u.business_name,u.active,u.is_admin,u.created_at,
@@ -425,6 +448,14 @@ export function createApp(db) {
     if (method === 'POST' && resource === 'services' && !id) return json(await saveService(user, body), 201);
     if ((method === 'PUT' || method === 'POST') && resource === 'services' && id) return json(await saveService(user, body, uuid(id)));
 
+    if (resource === 'admin' && id === 'invites') {
+      if (!user.is_admin) throw new HttpError('Not found.', 404);
+      if (method === 'POST' && parts[3] === 'dismiss') {
+        await db.query('DELETE FROM invite_requests WHERE id=$1', [uuid(action)]);
+        return json({ ok: true });
+      }
+      throw new HttpError('Not found.', 404);
+    }
     if (resource === 'admin' && id === 'users') {
       if (!user.is_admin) throw new HttpError('Not found.', 404);
       if (method === 'POST' && !action) return json(await adminCreateUser(body), 201);
@@ -477,6 +508,9 @@ export function createApp(db) {
       if (request.method === 'GET' && parts.length === 1 && parts[0] === 'health') {
         await db.query('SELECT 1');
         return json({ ok: true });
+      }
+      if (request.method === 'POST' && parts.length === 1 && parts[0] === 'invite') {
+        return json(await inviteRequest(await readBody(request)), 201);
       }
       if (request.method === 'POST' && parts[0] === 'auth' && parts[1] === 'login') {
         return await login(request, await readBody(request), secure);

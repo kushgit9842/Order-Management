@@ -906,12 +906,18 @@ function passwordSheet() {
 
 async function viewAdmin(id) {
   shell({ title: 'Manage users', back: '#/more', body: skeleton(3) });
-  const { users } = await api('/admin/users');
+  const [{ users }, { invites }] = await Promise.all([api('/admin/users'), api('/admin/invites')]);
   if (id !== renderId) return;
   shell({
     title: 'Manage users', back: '#/more',
     action: html`<button class="btn small primary" data-new-user>${icon.plus} Add</button>`,
-    body: html`<div class="list">${users.map(u => html`
+    body: html`${invites.length ? html`<section class="stack"><div class="section-title"><h2>Invite requests</h2><span class="muted small">${invites.length} waiting</span></div>
+      <div class="list">${invites.map((r, i) => html`<div class="stack"><div class="row"><div class="grow"><b>${r.name}</b>
+        <div class="muted small">${r.email}${r.phone ? ' · ' + r.phone : ''}</div>${r.services ? html`<div class="muted small">Offers: ${r.services}</div>` : ''}</div></div>
+        <div class="actions"><button class="btn small primary" data-invite-create="${i}">Create account</button>
+        ${phoneDigits(r.phone) ? html`<a class="btn small" target="_blank" rel="noopener" href="${waLink(r.phone, 'Hi ' + r.name.split(' ')[0] + '! Thanks for your interest in the Order Management app.')}">${icon.chat} WhatsApp</a>` : ''}
+        <button class="btn small" data-invite-dismiss="${r.id}">Dismiss</button></div></div>`)}</div></section>` : ''}
+      <div class="list">${users.map(u => html`
       <div class="stack"><div class="row"><div class="grow"><b>${u.name || u.email}</b> ${u.is_admin ? html`<span class="badge">Admin</span>` : ''} ${u.active ? '' : html`<span class="badge Cancelled">Disabled</span>`}
         <div class="muted small">${u.email} · ${u.orders} order${u.orders === 1 ? '' : 's'}</div>${u.business_name ? html`<div class="muted small">${u.business_name}</div>` : ''}</div></div>
         <div class="actions"><button class="btn small" data-reset="${u.id}" data-email="${u.email}">Reset password</button>
@@ -925,16 +931,25 @@ async function viewAdmin(id) {
       <a class="btn block" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(`Your Order Management login:\n${location.origin}\nEmail: ${email}\nTemporary password: ${pw}\n(You will be asked to set a new password.)`)}">${icon.chat} Share via WhatsApp</a>`,
   });
   app.onclick = async e => {
-    if (e.target.closest('[data-new-user]')) {
-      openSheet({
-        title: 'Add MUA account', submit: 'Create account',
-        body: html`${field('Email (their sign-in)', html`<input id="u-email" name="email" type="email" required autocapitalize="off" maxlength="200">`, 'u-email')}
-          ${field('Name', html`<input id="u-name" name="name" maxlength="100">`, 'u-name')}
-          ${field('Business name', html`<input id="u-biz" name="business_name" maxlength="120">`, 'u-biz')}`,
-        onSubmit: async (form, { close }) => {
-          const r = await api('/admin/users', { method: 'POST', body: { email: val(form, 'email'), name: val(form, 'name'), business_name: val(form, 'business_name') } });
-          close(); showCreds(r.user.email, r.tempPassword, 'Account created'); route();
-        },
+    const addUser = (prefill = {}, inviteId = '') => openSheet({
+      title: 'Add MUA account', submit: 'Create account',
+      body: html`${field('Email (their sign-in)', html`<input id="u-email" name="email" type="email" required autocapitalize="off" maxlength="200" value="${prefill.email ?? ''}">`, 'u-email')}
+        ${field('Name', html`<input id="u-name" name="name" maxlength="100" value="${prefill.name ?? ''}">`, 'u-name')}
+        ${field('Business name', html`<input id="u-biz" name="business_name" maxlength="120">`, 'u-biz')}`,
+      onSubmit: async (form, { close }) => {
+        const r = await api('/admin/users', { method: 'POST', body: { email: val(form, 'email'), name: val(form, 'name'), business_name: val(form, 'business_name') } });
+        if (inviteId) await api(`/admin/invites/${inviteId}/dismiss`, { method: 'POST', body: {} }).catch(() => {});
+        close(); showCreds(r.user.email, r.tempPassword, 'Account created'); route();
+      },
+    });
+    if (e.target.closest('[data-new-user]')) addUser();
+    const make = e.target.closest('[data-invite-create]');
+    if (make) { const r = invites[Number(make.dataset.inviteCreate)]; addUser({ email: r.email, name: r.name }, r.id); }
+    const drop = e.target.closest('[data-invite-dismiss]');
+    if (drop && confirm('Remove this request?')) {
+      await working(drop, async () => {
+        try { await api(`/admin/invites/${drop.dataset.inviteDismiss}/dismiss`, { method: 'POST', body: {} }); route(); }
+        catch (error) { toast(errMsg(error), true); }
       });
     }
     const reset = e.target.closest('[data-reset]');

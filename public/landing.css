@@ -17,7 +17,6 @@
 .lp-hero { padding: 34px 0 54px; background: radial-gradient(900px 520px at 85% -8%, #f0d6da 0%, rgba(240, 214, 218, 0) 62%), var(--bg); }
 .lp-hero-in { display: grid; gap: 36px; align-items: center; }
 .lp-eyebrow { font-size: .78rem; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; color: var(--accent); margin-bottom: 12px; }
-.lp-eyebrow.light { color: #f3cdd3; }
 .lp h1 { font-size: clamp(2.35rem, 8vw, 3.9rem); line-height: 1.06; margin-bottom: 16px; }
 .lp-sub { font-size: 1.15rem; line-height: 1.55; color: #4a3f3b; max-width: 30em; }
 .lp-cta { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 24px; }
@@ -55,12 +54,16 @@
 .lp-steps p { margin-top: 3px; color: #5d514c; font-size: .96rem; }
 .lp-num { flex: none; display: grid; place-items: center; width: 38px; height: 38px; border-radius: 50%; background: var(--accent); color: #fff; font: 700 1.05rem var(--serif); }
 
-/* price */
-.lp-price { display: grid; gap: 22px; align-items: center; padding: 34px 26px; border-radius: 26px; color: #fff; background: linear-gradient(120deg, #4f1f33, #7b3048); position: relative; overflow: hidden; }
-.lp-price::before { content: ""; position: absolute; right: -80px; top: -90px; width: 280px; height: 280px; border-radius: 50%; border: 30px solid rgba(255, 255, 255, .07); pointer-events: none; }
-.lp-price h2 { text-align: left; margin: 0 0 6px; color: #fff; }
-.lp-price p { color: rgba(255, 255, 255, .88); font-size: 1.08rem; }
-.lp-price .btn.light { background: #fff; border-color: #fff; color: var(--accent-d); min-height: 52px; padding: 0 24px; font-weight: 700; justify-self: start; position: relative; }
+/* invite form */
+.lp-formcard { background: var(--surface); border: 1px solid var(--line); border-radius: 22px; padding: 22px 20px; box-shadow: 0 18px 40px -28px rgba(79, 31, 51, .45); }
+.lp-formnote { color: #5d514c; margin-bottom: 16px; line-height: 1.5; }
+.lp-form { display: grid; gap: 14px; }
+.lp-form .btn { min-height: 52px; font-size: 1rem; }
+.lp-trap { position: absolute; left: -9999px; width: 1px; height: 1px; opacity: 0; }
+.lp-thanks { text-align: center; padding: 18px 6px; display: grid; justify-items: center; gap: 8px; }
+.lp-thanks .lp-ic { margin: 0 0 4px; width: 54px; height: 54px; border-radius: 50%; }
+.lp-thanks h3 { font: 700 1.4rem var(--serif); }
+.lp-thanks p { color: #5d514c; line-height: 1.5; max-width: 26em; }
 
 /* faq */
 .lp-faq { display: grid; gap: 10px; }
@@ -92,6 +95,4 @@
   .lp-phone-2 { display: block; position: absolute; right: 0; top: 70px; z-index: 1; width: 270px; margin: 0; transform: rotate(4deg); opacity: .98; }
   .lp-sec { padding: 76px 0; }
   .lp-grid-4 { grid-template-columns: repeat(4, 1fr); }
-  .lp-price { grid-template-columns: 1fr auto; padding: 44px 48px; }
-  .lp-price .btn.light { justify-self: end; }
 }
