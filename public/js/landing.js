@@ -1,5 +1,5 @@
 // Landing page shown to visitors who are not signed in. Plain markup, no outside scripts.
-import { ApiError, api, html, raw, $ } from './util.js';
+import { html, raw, $ } from './util.js';
 
 const svg = d => raw(`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`);
 const ic = {
@@ -28,9 +28,8 @@ const SHOTS = [
   ['/img/app-order.jpg', 'Order details', 'Services, advance and balance, always clear.', 'An order showing services, total and a fully paid payment bar'],
   ['/img/app-money.jpg', 'My money', 'Your earnings for every month at a glance.', 'The My money card with received, booked and to-collect amounts by month'],
 ];
-const BUBBLES = ['Did she pay the advance?', 'Who still owes me, and how much?', 'Which day was that bridal booking?'];
 const STEPS = [
-  ['Get your invite', 'We create your private account.'],
+  ['Message us on WhatsApp', 'We create your private account.'],
   ['Add your services', 'Your services and prices, once.'],
   ['Start taking orders', 'Bookings and payments in one place.'],
 ];
@@ -40,8 +39,11 @@ const TRUST = [
   [ic.phone, 'Works on any phone', 'Add it to your home screen on iPhone or Android.'],
   [ic.download, 'Take it with you', 'Export all your orders to Excel any time.'],
 ];
+const WA_NUMBER = '918957707489';
+const WA_LINK = `https://wa.me/${WA_NUMBER}?text=${encodeURIComponent('Hi! Please make my account on Order Management.')}`;
+
 const FAQ = [
-  ['How do I get an account?', 'Fill in the short form on this page. We will create your account and message you the sign-in details.'],
+  ['How do I get an account?', 'Tap “Get your free account” and send us a message on WhatsApp. We will create your account and send you the sign-in details.'],
   ['Is it really free?', 'Yes. It is free to use, with no card needed.'],
   ['Is my clients’ information safe?', 'Yes. Your clients and orders are private to your account and no other artist can see them.'],
   ['Do I need to install anything?', 'No. It opens in your phone’s browser. You can add it to your home screen to use it like an app.'],
@@ -56,7 +58,7 @@ function ensureStyles() {
 
 export function viewLanding(root, { onSignIn }) {
   ensureStyles();
-  const inviteBtn = () => html`<button class="btn primary" data-invite>${ic.chat}Get your free invite</button>`;
+  const inviteBtn = () => html`<a class="btn primary" href="${WA_LINK}" target="_blank" rel="noopener">${ic.chat}Get your free account</a>`;
   document.title = 'Order Management for makeup artists';
   root.innerHTML = html`
     <div class="lp">
@@ -82,23 +84,17 @@ export function viewLanding(root, { onSignIn }) {
           </div>
         </div></section>
 
-        <section class="lp-pain"><div class="lp-wrap lp-narrow">
-          <h2>Sound familiar?</h2>
-          <div class="lp-bubbles">${BUBBLES.map((b, n) => html`<p class="lp-bubble${n === 1 ? ' r' : ''}">${b}</p>`)}</div>
-          <p class="lp-pain-end">Notebooks, WhatsApp chats and DMs make it easy to lose track. Keep it all in one place instead.</p>
+        <section class="lp-sec lp-tint"><div class="lp-wrap">
+          <h2>See it on your phone</h2>
+          <div class="lp-gallery">${SHOTS.map(([src, t, d, alt]) => html`
+            <figure class="lp-shot"><div class="lp-phone sm"><img src="${src}" alt="${alt}" width="440" height="952" loading="lazy"></div>
+              <figcaption><b>${t}</b><span>${d}</span></figcaption></figure>`)}</div>
         </div></section>
 
         <section class="lp-sec"><div class="lp-wrap">
           <h2>Everything you need, nothing you don’t</h2>
           <div class="lp-grid lp-grid-4">${FEATURES.map(([i, t, d]) => html`
             <article class="lp-card"><span class="lp-ic">${i}</span><h3>${t}</h3><p>${d}</p></article>`)}</div>
-        </div></section>
-
-        <section class="lp-sec lp-tint"><div class="lp-wrap">
-          <h2>See it on your phone</h2>
-          <div class="lp-gallery">${SHOTS.map(([src, t, d, alt]) => html`
-            <figure class="lp-shot"><div class="lp-phone sm"><img src="${src}" alt="${alt}" width="440" height="952" loading="lazy"></div>
-              <figcaption><b>${t}</b><span>${d}</span></figcaption></figure>`)}</div>
         </div></section>
 
         <section class="lp-sec"><div class="lp-wrap">
@@ -112,22 +108,6 @@ export function viewLanding(root, { onSignIn }) {
             <article class="lp-card flat"><span class="lp-ic">${i}</span><h3>${t}</h3><p>${d}</p></article>`)}</div>
         </div></section>
 
-        <section class="lp-sec lp-rose" id="invite"><div class="lp-wrap lp-narrow">
-          <h2>Get your free invite</h2>
-          <div class="lp-formcard" id="invite-card">
-            <p class="lp-formnote">Tell us a little about you. We will create your account and message you the sign-in details.</p>
-            <form id="invite-form" class="lp-form" novalidate>
-              <div class="field"><label for="i-name">Your name</label><input id="i-name" name="name" autocomplete="name" autocapitalize="words" maxlength="100" required></div>
-              <div class="field"><label for="i-email">Email (your sign-in)</label><input id="i-email" name="email" type="email" inputmode="email" autocomplete="email" autocapitalize="off" maxlength="200" required></div>
-              <div class="field"><label for="i-phone">WhatsApp number <span class="muted">(optional)</span></label><input id="i-phone" name="phone" type="tel" inputmode="tel" autocomplete="tel" maxlength="30"></div>
-              <div class="field"><label for="i-services">Services you offer <span class="muted">(optional)</span></label><input id="i-services" name="services" maxlength="300" placeholder="e.g. Bridal, party, hairstyling"></div>
-              <input class="lp-trap" name="company" tabindex="-1" autocomplete="off" aria-hidden="true">
-              <div class="error hidden" id="invite-error" role="alert"></div>
-              <button class="btn primary block" type="submit">Request my invite</button>
-            </form>
-          </div>
-        </div></section>
-
         <section class="lp-sec"><div class="lp-wrap lp-narrow">
           <h2>Questions</h2>
           <div class="lp-faq">${FAQ.map(([q, a]) => html`<details><summary>${q}</summary><p>${a}</p></details>`)}</div>
@@ -139,47 +119,19 @@ export function viewLanding(root, { onSignIn }) {
         </div></section>
       </main>
 
-      <div class="lp-sticky" id="lp-sticky"><button class="btn primary block" data-invite>Get your free invite</button></div>
+      <div class="lp-sticky" id="lp-sticky"><a class="btn primary block" href="${WA_LINK}" target="_blank" rel="noopener">Get your free account on WhatsApp</a></div>
 
       <footer class="lp-foot"><div class="lp-wrap">
         <span>Order Management · Made for makeup artists</span><span>© ${new Date().getFullYear()}</span>
       </div></footer>
     </div>`.s;
-  root.onclick = e => {
-    if (e.target.closest('[data-signin]')) return onSignIn();
-    if (e.target.closest('[data-invite]')) {
-      $('#invite').scrollIntoView({ behavior: 'smooth', block: 'start' });
-      setTimeout(() => $('#i-name')?.focus({ preventScroll: true }), 450);
-    }
-  };
-  $('#invite-form').addEventListener('submit', async e => {
-    e.preventDefault();
-    const f = e.target, btn = $('button[type=submit]', f), err = $('#invite-error');
-    err.classList.add('hidden');
-    const name = f.elements.name.value.trim(), email = f.elements.email.value.trim();
-    if (!name || !/^\S+@\S+\.\S+$/.test(email)) {
-      err.textContent = !name ? 'Please enter your name.' : 'Please enter a valid email address.';
-      err.classList.remove('hidden');
-      return;
-    }
-    btn.disabled = true; btn.classList.add('loading');
-    try {
-      await api('/invite', { method: 'POST', body: { name, email, phone: f.elements.phone.value.trim(), services: f.elements.services.value.trim(), company: f.elements.company.value } });
-      $('#invite-card').innerHTML = html`<div class="lp-thanks"><span class="lp-ic">${ic.chat}</span>
-        <h3>Thank you, ${name.split(/\s+/)[0]}!</h3>
-        <p>We have your request. We will message you soon with your sign-in details.</p></div>`.s;
-    } catch (error) {
-      err.textContent = error instanceof ApiError ? error.message : 'Something went wrong. Please try again.';
-      err.classList.remove('hidden');
-      btn.disabled = false; btn.classList.remove('loading');
-    }
-  });
+  root.onclick = e => { if (e.target.closest('[data-signin]')) onSignIn(); };
   watchSticky();
   window.scrollTo(0, 0);
 }
 
 // Show the floating invite button once the top section has scrolled away,
-// and hide it again while the form or the closing call to action is on screen.
+// and hide it again while the closing call to action is on screen.
 let watcher;
 function watchSticky() {
   watcher?.disconnect();
@@ -190,6 +142,6 @@ function watchSticky() {
     for (const e of entries) seen.set(e.target, e.isIntersecting);
     bar.classList.toggle('show', ![...seen.values()].some(Boolean));
   });
-  const targets = [$('.lp-hero'), $('#invite'), $('.lp-final')];
+  const targets = [$('.lp-hero'), $('.lp-final')];
   targets.forEach(el => { seen.set(el, true); watcher.observe(el); });
 }
