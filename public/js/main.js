@@ -1,4 +1,5 @@
 import { balanceMessage, confirmationMessage } from './messages.js';
+import { viewLanding } from './landing.js';
 import {
   $, $$, ApiError, addDays, api, fmtDate, hooks, html, inr,
   phoneDigits, raw, toPaise, toRupees, todayIST,
@@ -955,6 +956,7 @@ async function viewAdmin(id) {
 
 // ---------- auth screens ----------
 function viewLogin(message = '') {
+  document.title = 'Order Management';
   state.user = null; state.services = null; state.clients = null; memo.clear(); warmed = false;
   app.onclick = null;
   app.innerHTML = html`
@@ -967,7 +969,8 @@ function viewLogin(message = '') {
         <div class="error hidden" id="l-error" role="alert"></div>
         <button class="btn primary block" type="submit">Sign in</button>
       </form>
-      <p class="muted small">Accounts are created by your administrator. Forgot your password? Ask them to reset it.</p></main>`.s;
+      <p class="muted small">Accounts are created by your administrator. Forgot your password? Ask them to reset it.</p>
+      <p class="small"><a href="#/">← Back to home</a></p></main>`.s;
   $('#login-form').addEventListener('submit', async e => {
     e.preventDefault();
     const f = e.target, btn = $('button', f), err = $('#l-error');
@@ -1011,7 +1014,7 @@ function viewForcePassword() {
 async function logout() {
   try { await api('/auth/logout', { method: 'POST', body: {} }); } catch { /* already signed out */ }
   navigator.serviceWorker?.controller?.postMessage('clear-api-cache');
-  history.replaceState(null, '', '#/');
+  history.replaceState(null, '', '#/login');
   viewLogin();
 }
 hooks.onUnauthorized = () => { if (state.user) { navigator.serviceWorker?.controller?.postMessage('clear-api-cache'); viewLogin('Your session ended. Please sign in again.'); } };
@@ -1020,13 +1023,19 @@ hooks.onWrite = () => memo.clear();
 hooks.onSlow = () => toast('Taking a little longer than usual. Please wait…');
 
 // ---------- router ----------
+// Visitors who are not signed in see the landing page at the plain link; any other link goes straight to sign-in.
+const atHome = () => ['', '#', '#/'].includes(location.hash);
+const showLanding = () => {
+  state.user = null;
+  viewLanding(app, { onSignIn: () => { history.pushState(null, '', '#/login'); viewLogin(); } });
+};
 async function route() {
   const id = ++renderId;
   $('#sheet-root').innerHTML = ''; document.body.style.overflow = '';
   app.onclick = null;
   if (!state.user) {
     try { state.user = (await api('/me')).user; }
-    catch (error) { if (error.status === 401) return viewLogin(); if (error.status !== 403) return fail(error); }
+    catch (error) { if (error.status === 401) return atHome() ? showLanding() : viewLogin(); if (error.status !== 403) return fail(error); }
     if (!state.user) return;
   }
   if (state.user.must_change_password) return viewForcePassword();
