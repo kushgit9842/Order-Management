@@ -70,7 +70,7 @@ export function viewLanding(root, { onSignIn }) {
       <main>
         <section class="lp-hero"><div class="lp-wrap lp-hero-in">
           <div class="lp-copy">
-            <p class="lp-pill">${ic.spark}100% free · Made for makeup artists</p>
+            <p class="lp-pill">100% free · Made for makeup artists</p>
             <h1>All your clients, bookings and payments, <em>in one free app.</em></h1>
             <p class="lp-sub">No diary, no notebook, no chat-scrolling. Everything about your clients and orders is in one place.</p>
             <div class="lp-cta">${inviteBtn()}<button class="btn" data-signin>Sign in</button></div>

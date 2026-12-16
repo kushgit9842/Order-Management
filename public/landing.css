@@ -126,12 +126,14 @@
 }
 @media (min-width: 900px) {
   .lp-wrap { padding: 0 32px; }
-  .lp-hero { padding: 64px 0 84px; }
+  .lp-hero { display: flex; align-items: center; min-height: calc(100dvh - 61px); padding: 28px 0 36px; }
+  .lp-hero > .lp-wrap { width: 100%; }
+  .lp h1 { font-size: clamp(2.3rem, 3.6vw, 3.3rem); }
   .lp-hero-in { grid-template-columns: 1.05fr .95fr; gap: 56px; }
   .lp-sub { font-size: 1.25rem; }
-  .lp-visual { min-height: 560px; max-height: none; overflow: visible; align-items: flex-start; -webkit-mask-image: none; mask-image: none; }
-  .lp-visual .lp-phone { width: 290px; position: relative; z-index: 2; margin-right: 150px; }
-  .lp-visual .lp-phone-2 { display: block; position: absolute; right: 0; top: 70px; z-index: 1; width: 270px; margin: 0; transform: rotate(4deg); opacity: .98; }
+  .lp-visual { min-height: 0; max-height: none; overflow: visible; align-items: flex-start; -webkit-mask-image: none; mask-image: none; }
+  .lp-visual .lp-phone { width: min(290px, calc((100dvh - 170px) * .44)); position: relative; z-index: 2; margin-right: 150px; }
+  .lp-visual .lp-phone-2 { display: block; position: absolute; right: 0; top: 60px; z-index: 1; width: min(270px, calc((100dvh - 170px) * .41)); margin: 0; transform: rotate(4deg); opacity: .98; }
   .lp-chip-a { top: 120px; left: -10px; }
   .lp-chip-b { top: 330px; right: -6px; }
   .lp-sec { padding: 76px 0; }
