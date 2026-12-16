@@ -12,14 +12,23 @@ const ic = {
   phone: svg('<rect x="7" y="2.5" width="10" height="19" rx="2.5"/><path d="M11 18.5h2"/>'),
   download: svg('<path d="M12 3v12m0 0-4-4m4 4 4-4M5 17v3h14v-3"/>'),
   chat: svg('<path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"/>'),
+  spark: svg('<path d="M11 3l1.9 5.6L18.5 10.5 12.9 12.4 11 18l-1.9-5.6L3.5 10.5l5.6-1.9z"/><path d="M19 15v5M16.5 17.5h5"/>'),
+  check: svg('<path d="M5 12.5l4.5 4.5L19 7.5"/>'),
 };
 
 const FEATURES = [
-  [ic.wallet, 'See who owes you', 'One list of pending payments, with a WhatsApp reminder in a single tap.'],
-  [ic.plus, 'Orders in seconds', 'Add the client, services and advance. Returning clients fill in themselves.'],
-  [ic.calendar, 'Upcoming bookings', 'Every booking in one place, so no date gets missed.'],
-  [ic.chart, 'Earnings at a glance', 'Booked, received and still to collect, for any month.'],
+  [ic.wallet, 'Know who owes you', 'Every pending payment in one list, with a WhatsApp reminder in a single tap.'],
+  [ic.plus, 'Add a booking in seconds', 'Client, services and advance. Returning clients fill in by themselves.'],
+  [ic.calendar, 'Never miss a date', 'Bridal, party, engagement: every upcoming booking in one place.'],
+  [ic.chart, 'See what you earn', 'Booked, received and still to collect, month by month.'],
 ];
+const SHOTS = [
+  ['/img/app-collect.jpg', 'To collect', 'See who owes you and remind them on WhatsApp.', 'The To collect list showing pending payments with a WhatsApp reminder button'],
+  ['/img/app-new.jpg', 'New order', 'Add a booking in under a minute.', 'The New order form with client, date, venue and services'],
+  ['/img/app-order.jpg', 'Order details', 'Services, advance and balance, always clear.', 'An order showing services, total and a fully paid payment bar'],
+  ['/img/app-money.jpg', 'My money', 'Your earnings for every month at a glance.', 'The My money card with received, booked and to-collect amounts by month'],
+];
+const BUBBLES = ['Did she pay the advance?', 'Who still owes me, and how much?', 'Which day was that bridal booking?'];
 const STEPS = [
   ['Get your invite', 'We create your private account.'],
   ['Add your services', 'Your services and prices, once.'],
@@ -47,7 +56,7 @@ function ensureStyles() {
 
 export function viewLanding(root, { onSignIn }) {
   ensureStyles();
-  const inviteBtn = () => html`<button class="btn primary" data-invite>${ic.chat}Get your invite</button>`;
+  const inviteBtn = () => html`<button class="btn primary" data-invite>${ic.chat}Get your free invite</button>`;
   document.title = 'Order Management for makeup artists';
   root.innerHTML = html`
     <div class="lp">
@@ -59,16 +68,24 @@ export function viewLanding(root, { onSignIn }) {
       <main>
         <section class="lp-hero"><div class="lp-wrap lp-hero-in">
           <div class="lp-copy">
-            <p class="lp-eyebrow">For makeup artists</p>
-            <h1>Know who has paid, and who hasn’t.</h1>
-            <p class="lp-sub">Bookings, advances and pending payments in one simple app on your phone.</p>
+            <p class="lp-pill">${ic.spark}Free for makeup artists</p>
+            <h1>Bookings and payments, <em>as flawless as your makeup.</em></h1>
+            <p class="lp-sub">Track every advance, see who still owes you, and remind clients on WhatsApp in one tap.</p>
             <div class="lp-cta">${inviteBtn()}<button class="btn" data-signin>Sign in</button></div>
-            <p class="lp-note">Free to use. No card needed.</p>
+            <ul class="lp-ticks"><li>${ic.check}Free to use</li><li>${ic.check}No card needed</li><li>${ic.check}Works on your phone</li></ul>
           </div>
           <div class="lp-visual">
             <div class="lp-phone"><img src="/img/app-collect.jpg" alt="The To collect list showing pending payments with a WhatsApp reminder button" width="520" height="1125" fetchpriority="high"></div>
             <div class="lp-phone lp-phone-2" aria-hidden="true"><img src="/img/app-overview.jpg" alt="" width="520" height="1125" loading="lazy"></div>
+            <div class="lp-chip lp-chip-a" aria-hidden="true"><span class="lp-chip-ic ok">${ic.check}</span><span><b>Payment received</b><small>₹21,000 · Aarti Rastogi</small></span></div>
+            <div class="lp-chip lp-chip-b" aria-hidden="true"><span class="lp-chip-ic wa">${ic.chat}</span><span><b>Reminder sent</b><small>on WhatsApp to Divya</small></span></div>
           </div>
+        </div></section>
+
+        <section class="lp-pain"><div class="lp-wrap lp-narrow">
+          <h2>Sound familiar?</h2>
+          <div class="lp-bubbles">${BUBBLES.map((b, n) => html`<p class="lp-bubble${n === 1 ? ' r' : ''}">${b}</p>`)}</div>
+          <p class="lp-pain-end">Notebooks, WhatsApp chats and DMs make it easy to lose track. Keep it all in one place instead.</p>
         </div></section>
 
         <section class="lp-sec"><div class="lp-wrap">
@@ -78,18 +95,25 @@ export function viewLanding(root, { onSignIn }) {
         </div></section>
 
         <section class="lp-sec lp-tint"><div class="lp-wrap">
+          <h2>See it on your phone</h2>
+          <div class="lp-gallery">${SHOTS.map(([src, t, d, alt]) => html`
+            <figure class="lp-shot"><div class="lp-phone sm"><img src="${src}" alt="${alt}" width="440" height="952" loading="lazy"></div>
+              <figcaption><b>${t}</b><span>${d}</span></figcaption></figure>`)}</div>
+        </div></section>
+
+        <section class="lp-sec"><div class="lp-wrap">
           <h2>Start in three steps</h2>
           <ol class="lp-steps">${STEPS.map(([t, d], n) => html`<li><span class="lp-num">${n + 1}</span><div><h3>${t}</h3><p>${d}</p></div></li>`)}</ol>
         </div></section>
 
-        <section class="lp-sec"><div class="lp-wrap">
+        <section class="lp-sec lp-tint"><div class="lp-wrap">
           <h2>Private and simple</h2>
           <div class="lp-grid lp-grid-4">${TRUST.map(([i, t, d]) => html`
             <article class="lp-card flat"><span class="lp-ic">${i}</span><h3>${t}</h3><p>${d}</p></article>`)}</div>
         </div></section>
 
-        <section class="lp-sec lp-tint" id="invite"><div class="lp-wrap lp-narrow">
-          <h2>Get your invite</h2>
+        <section class="lp-sec lp-rose" id="invite"><div class="lp-wrap lp-narrow">
+          <h2>Get your free invite</h2>
           <div class="lp-formcard" id="invite-card">
             <p class="lp-formnote">Tell us a little about you. We will create your account and message you the sign-in details.</p>
             <form id="invite-form" class="lp-form" novalidate>
@@ -110,10 +134,12 @@ export function viewLanding(root, { onSignIn }) {
         </div></section>
 
         <section class="lp-final"><div class="lp-wrap">
-          <h2>Ready to stop chasing payments?</h2>
+          <h2>Ready to know exactly who has paid?</h2>
           <div class="lp-cta center">${inviteBtn()}<button class="btn" data-signin>Sign in</button></div>
         </div></section>
       </main>
+
+      <div class="lp-sticky" id="lp-sticky"><button class="btn primary block" data-invite>Get your free invite</button></div>
 
       <footer class="lp-foot"><div class="lp-wrap">
         <span>Order Management · Made for makeup artists</span><span>© ${new Date().getFullYear()}</span>
@@ -148,5 +174,22 @@ export function viewLanding(root, { onSignIn }) {
       btn.disabled = false; btn.classList.remove('loading');
     }
   });
+  watchSticky();
   window.scrollTo(0, 0);
+}
+
+// Show the floating invite button once the top section has scrolled away,
+// and hide it again while the form or the closing call to action is on screen.
+let watcher;
+function watchSticky() {
+  watcher?.disconnect();
+  const bar = $('#lp-sticky');
+  if (!bar || !('IntersectionObserver' in window)) return;
+  const seen = new Map();
+  watcher = new IntersectionObserver(entries => {
+    for (const e of entries) seen.set(e.target, e.isIntersecting);
+    bar.classList.toggle('show', ![...seen.values()].some(Boolean));
+  });
+  const targets = [$('.lp-hero'), $('#invite'), $('.lp-final')];
+  targets.forEach(el => { seen.set(el, true); watcher.observe(el); });
 }
